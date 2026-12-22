@@ -345,8 +345,40 @@ def get_current_session_label(dt: datetime | None = None) -> str:
     return "Late NY / Pre-Asia"
 
 
+def _fetch_swissquote_tick() -> tuple[float | None, int | None]:
+    """Fetch real-time Spot XAU/USD tick from Swissquote public BBO feed (no API key)."""
+    try:
+        r = _http_session.get(
+            "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
+            headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+            timeout=2.5,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list) and data:
+                # Prefer prime/standard profile bid price (matches MT5 bid chart)
+                prices = data[0].get("spreadProfilePrices") or []
+                if prices:
+                    bid = prices[0].get("bid")
+                    ts_ms = data[0].get("ts")
+                    if bid is not None:
+                        tick_ts = int(ts_ms / 1000) if ts_ms else int(datetime.now(timezone.utc).timestamp())
+                        return round(float(bid), 3), tick_ts
+    except Exception:
+        pass
+    return None, None
+
+
 def fetch_live_tick(symbol: str = "XAU/USD") -> tuple[float | None, int | None]:
-    """Fetch live tick using rate-limit-free Yahoo 1m + calibrated Spot basis offset."""
+    """Fetch live Spot XAU/USD tick (Swissquote real-time primary, Yahoo 1m + calibrated offset fallback)."""
+    global _last_spot_price, _last_spot_calibration_ts
+
+    sq_price, sq_ts = _fetch_swissquote_tick()
+    if sq_price is not None and sq_ts is not None:
+        _last_spot_price = sq_price
+        _last_spot_calibration_ts = float(sq_ts)
+        return sq_price, sq_ts
+
     try:
         r = _http_session.get(
             "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d",
