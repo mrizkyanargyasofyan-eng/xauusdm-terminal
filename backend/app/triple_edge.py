@@ -25,7 +25,7 @@ LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_tra
 SETUP_NAMES = {
     "M1": "M1: Momentum Break Base (M15)",
     "M3": "M3: FVG Pullback (M15)",
-    "M4": "M4: SNR Bounce 2-Arah (Eksperimen)",
+    "M4": "M4: SNR Bounce 2-Arah (dalam pengembangan)",
 }
 
 
@@ -795,7 +795,7 @@ class LiveTripleTracker:
                         "setup": "M4", "dir": d4, "entry": price, "sl": sl4,
                         "tp1": price + d4 * self.cfg.m4_sl_usd,
                         "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
-                        "invalidation": f"M4 (Eksperimen) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), pantau di Riwayat Trade.",
+                        "invalidation": f"M4 (dalam pengembangan) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), pantau di Riwayat Trade.",
                     }
                 m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} (SL/TP $8)"
             else:

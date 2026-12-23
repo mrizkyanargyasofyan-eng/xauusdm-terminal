@@ -210,7 +210,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Triple-Edge: M1 Base • M3 FVG • M4 SNR (Eksperimen)</span>
+                <span>Triple-Edge: M1 Base • M3 FVG • M4 SNR (dalam pengembangan)</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
