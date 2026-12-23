@@ -136,9 +136,10 @@ class TripleConfig:
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.65
     m1_rr: float = 1.2
-    # M4 (SNR Bounce 2-Arah Eksperimen) params
+    # M4 (SNR Bounce 2-Arah dalam pengembangan) params
     m4_enabled: bool = True
     m4_tol: float = 1.50
+    m4_max_entry_dist: float = 5.50
     m4_sl_usd: float = 8.00
     m4_rr: float = 1.0
     ms_fractal_k: int = 4
@@ -395,42 +396,44 @@ def backtest_triple_edge(
             kept.append((d, top, bot, cidx))
         active_fvgs = kept
 
-        # M4: SNR Bounce 2-Arah (Eksperimen frekuensi tinggi, 24 jam, SL=TP=$8)
+        # M4: SNR Bounce 2-Arah (dalam pengembangan, 24 jam, SL=TP=$8, maks jarak $5.50 dari zona)
         if cfg.m4_enabled and i > busy_m4:
             d4 = 0
+            hit_lvl4 = 0.0
             for lvl, _ in reversed(sup_lvls):
                 if lvl - cfg.m4_tol <= lo[i] <= lvl + cfg.m4_tol and cl[i] > lvl and cl[i] > op[i]:
-                    d4 = 1
+                    d4, hit_lvl4 = 1, lvl
                     break
             if d4 == 0:
                 for lvl, _ in reversed(res_lvls):
                     if lvl - cfg.m4_tol <= hi[i] <= lvl + cfg.m4_tol and cl[i] < lvl and cl[i] < op[i]:
-                        d4 = -1
+                        d4, hit_lvl4 = -1, lvl
                         break
             if d4 != 0:
                 entry = eb + d4 * cfg.slippage
-                sl = entry - d4 * cfg.m4_sl_usd
-                cr = (sp + cfg.slippage) / cfg.m4_sl_usd
-                w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, 36)
-                all_trades.append(
-                    {
-                        "timestamp": int(ts.timestamp()),
-                        "time_iso": ts.isoformat(),
-                        "year": int(ts.year),
-                        "setup": "M4",
-                        "setup_type": SETUP_NAMES["M4"],
-                        "direction": "BUY" if d4 == 1 else "SELL",
-                        "timeframe": "15m",
-                        "entry": round(entry, 2),
-                        "sl": round(sl, 2),
-                        "tp1": round(entry + d4 * cfg.m4_sl_usd, 2),
-                        "tp2": round(entry + d4 * cfg.m4_rr * cfg.m4_sl_usd, 2),
-                        "outcome": out_str,
-                        "win": w,
-                        "pnl_r": round(pnl_r, 3),
-                    }
-                )
-                busy_m4 = i + 4
+                if abs(entry - hit_lvl4) <= cfg.m4_max_entry_dist:
+                    sl = entry - d4 * cfg.m4_sl_usd
+                    cr = (sp + cfg.slippage) / cfg.m4_sl_usd
+                    w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, 36)
+                    all_trades.append(
+                        {
+                            "timestamp": int(ts.timestamp()),
+                            "time_iso": ts.isoformat(),
+                            "year": int(ts.year),
+                            "setup": "M4",
+                            "setup_type": SETUP_NAMES["M4"],
+                            "direction": "BUY" if d4 == 1 else "SELL",
+                            "timeframe": "15m",
+                            "entry": round(entry, 2),
+                            "sl": round(sl, 2),
+                            "tp1": round(entry + d4 * cfg.m4_sl_usd, 2),
+                            "tp2": round(entry + d4 * cfg.m4_rr * cfg.m4_sl_usd, 2),
+                            "outcome": out_str,
+                            "win": w,
+                            "pnl_r": round(pnl_r, 3),
+                        }
+                    )
+                    busy_m4 = i + 4
 
     all_trades.sort(key=lambda t: t["timestamp"])
     total_days = max((df15.index[-1] - df15.index[0]).days * 5.0 / 7.0, 1.0)
@@ -657,6 +660,8 @@ class LiveTripleTracker:
                     self._running = None
             if self._running is not None:
                 pnl = d * (price - r["entry"])
+                rr_lbl = "1:1" if r["setup"] == "M4" else "1:1.2"
+                rr_num = 1.0 if r["setup"] == "M4" else 1.2
                 return {
                     **common_levels,
                     "signal": TradeSignal(
@@ -666,11 +671,11 @@ class LiveTripleTracker:
                         entry=round(r["entry"], 2),
                         sl=round(r["sl"], 2),
                         tp=round(r["tp2"], 2),
-                        risk_reward=1.2,
+                        risk_reward=rr_num,
                         ai_confidence=0.0,
                         method_score=2,
                         checks=r["checks"],
-                        reason=f"RUNNING {r['setup']} ({pnl:+.2f}$). TP {r['tp2']:.2f} (1:1.2) | SL {r['sl']:.2f}.",
+                        reason=f"RUNNING {r['setup']} ({pnl:+.2f}$). TP {r['tp2']:.2f} ({rr_lbl}) | SL {r['sl']:.2f}.",
                         setup_type="RUNNING_TRADE",
                         features={},
                         trigger_price=round(r["entry"], 2),
@@ -787,7 +792,7 @@ class LiveTripleTracker:
                     if lvl - self.cfg.m4_tol <= float(r15["high"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) < lvl and float(r15["close"]) < float(r15["open"]):
                         d4, hit_lvl = -1, lvl
                         break
-            if d4 != 0:
+            if d4 != 0 and abs(price - hit_lvl) <= self.cfg.m4_max_entry_dist:
                 m4_triggered = True
                 if triggered is None:
                     sl4 = price - d4 * self.cfg.m4_sl_usd
@@ -795,13 +800,15 @@ class LiveTripleTracker:
                         "setup": "M4", "dir": d4, "entry": price, "sl": sl4,
                         "tp1": price + d4 * self.cfg.m4_sl_usd,
                         "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
-                        "invalidation": f"M4 (dalam pengembangan) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), pantau di Riwayat Trade.",
+                        "invalidation": f"M4 (dalam pengembangan) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), maks jarak zona ${self.cfg.m4_max_entry_dist:.1f}.",
                     }
                 m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} (SL/TP $8)"
+            elif d4 != 0:
+                m4_detail = f"Dilewati: harga sudah terlalu jauh dari SNR {hit_lvl:.2f} (${abs(price - hit_lvl):.2f} > ${self.cfg.m4_max_entry_dist:.1f})"
             else:
                 s_txt = f"{near_sup:.2f}" if near_sup is not None else "--"
                 r_txt = f"{near_res:.2f}" if near_res is not None else "--"
-                m4_detail = f"ABA-ABA 2-Arah: BUY @{s_txt} | SELL @{r_txt} (±$1.50, SL/TP $8)"
+                m4_detail = f"ABA-ABA 2-Arah: BUY @{s_txt} | SELL @{r_txt} (±$1.50, SL/TP $8, maks $5.50 dari zona)"
                 if not aba_list:
                     aba_list.append({
                         "setup": "M4",
