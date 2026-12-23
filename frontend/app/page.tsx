@@ -210,7 +210,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Dual-Edge: M1 Base • M3 FVG</span>
+                <span>Triple-Edge: M1 Base • M3 FVG • M4 SNR (Eksperimen)</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -300,6 +300,12 @@ export default function Home() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="w-2.5 h-0.5 bg-indigo-500 inline-block" /> M3 FVG (M15)
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-0.5 bg-rose-500 inline-block" /> SNR R (M4)
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-0.5 bg-emerald-600 inline-block" /> SNR S (M4)
                   </span>
                 </div>
                 {loading && (
@@ -668,9 +674,9 @@ export default function Home() {
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Status &amp; Aba-Aba (2 Metode)
+                  Status &amp; Aba-Aba (3 Metode)
                 </h2>
-                <span className="text-[11px] font-mono text-slate-500">R:R 1:1.2</span>
+                <span className="text-[11px] font-mono text-slate-500">M1/M3 1:1.2 • M4 1:1</span>
               </div>
               {(sig?.checks ?? []).map((chk) => (
                 <div

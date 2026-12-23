@@ -25,6 +25,7 @@ LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_tra
 SETUP_NAMES = {
     "M1": "M1: Momentum Break Base (M15)",
     "M3": "M3: FVG Pullback (M15)",
+    "M4": "M4: SNR Bounce 2-Arah (Eksperimen)",
 }
 
 
@@ -82,7 +83,7 @@ def get_live_trades_stats() -> dict[str, Any]:
         max_dd = max(max_dd, peak - eq)
 
     by_setup = []
-    for sid in ("M1", "M3"):
+    for sid in ("M1", "M3", "M4"):
         sub = [t for t in trades if t["setup"] == sid]
         if not sub:
             continue
@@ -135,11 +136,34 @@ class TripleConfig:
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.65
     m1_rr: float = 1.2
+    # M4 (SNR Bounce 2-Arah Eksperimen) params
+    m4_enabled: bool = True
+    m4_tol: float = 1.50
+    m4_sl_usd: float = 8.00
+    m4_rr: float = 1.0
     ms_fractal_k: int = 4
     time_stop_m15: int = 24
 
 
 TRIPLE_CFG = TripleConfig()
+
+
+def _get_snr_pivots(df: pd.DataFrame, k: int = 3, shift_hours: int = 1) -> list[tuple[pd.Timestamp, int, float]]:
+    """Extract causal H1/H4 pivot levels: (available_time, +1 support / -1 resistance, price)."""
+    if df.empty or len(df) < 2 * k + 1:
+        return []
+    hi = df["high"].values
+    lo = df["low"].values
+    out: list[tuple[pd.Timestamp, int, float]] = []
+    for i in range(k, len(df) - k):
+        wh = hi[i - k : i + k + 1]
+        wl = lo[i - k : i + k + 1]
+        t_av = df.index[i + k] + pd.Timedelta(hours=shift_hours)
+        if hi[i] == np.max(wh) and np.sum(wh == hi[i]) == 1:
+            out.append((t_av, -1, float(hi[i])))
+        if lo[i] == np.min(wl) and np.sum(wl == lo[i]) == 1:
+            out.append((t_av, 1, float(lo[i])))
+    return out
 
 
 def _attach_h4_bias(df: pd.DataFrame, df_h4: pd.DataFrame, step_min: int) -> pd.DataFrame:
@@ -239,14 +263,35 @@ def backtest_triple_edge(
     ms_arr = _compute_ms_series(hi, lo, cl, cfg.ms_fractal_k)
 
     active_fvgs: list[tuple[int, float, float, int]] = []
+    pivs = sorted(
+        _get_snr_pivots(df_h1_raw, k=3, shift_hours=1) + _get_snr_pivots(df_h4_raw, k=3, shift_hours=4),
+        key=lambda x: x[0],
+    )
+    p_ptr = 0
+    sup_lvls: list[tuple[float, pd.Timestamp]] = []
+    res_lvls: list[tuple[float, pd.Timestamp]] = []
     busy_m1 = -1
     busy_m3 = -1
+    busy_m4 = -1
     for i in range(30, len(df15) - 2):
         ts = df15.index[i]
         hr = int(hrs[i])
         dw = int(dows[i])
         sp = float(spr[i])
         a = float(atr[i])
+
+        while p_ptr < len(pivs) and pivs[p_ptr][0] <= ts:
+            pt, kind, lvl = pivs[p_ptr]
+            if kind == 1:
+                sup_lvls.append((lvl, pt))
+            else:
+                res_lvls.append((lvl, pt))
+            p_ptr += 1
+        cut = ts - pd.Timedelta(days=20)
+        if len(sup_lvls) > 25:
+            sup_lvls = [x for x in sup_lvls if x[1] >= cut][-20:]
+        if len(res_lvls) > 25:
+            res_lvls = [x for x in res_lvls if x[1] >= cut][-20:]
 
         if abs(cl[i - 1] - op[i - 1]) >= 0.8 * a:
             if lo[i] > hi[i - 2] and (lo[i] - hi[i - 2]) >= cfg.m3_min_gap_atr * a and e20[i] > e50[i]:
@@ -350,6 +395,43 @@ def backtest_triple_edge(
             kept.append((d, top, bot, cidx))
         active_fvgs = kept
 
+        # M4: SNR Bounce 2-Arah (Eksperimen frekuensi tinggi, 24 jam, SL=TP=$8)
+        if cfg.m4_enabled and i > busy_m4:
+            d4 = 0
+            for lvl, _ in reversed(sup_lvls):
+                if lvl - cfg.m4_tol <= lo[i] <= lvl + cfg.m4_tol and cl[i] > lvl and cl[i] > op[i]:
+                    d4 = 1
+                    break
+            if d4 == 0:
+                for lvl, _ in reversed(res_lvls):
+                    if lvl - cfg.m4_tol <= hi[i] <= lvl + cfg.m4_tol and cl[i] < lvl and cl[i] < op[i]:
+                        d4 = -1
+                        break
+            if d4 != 0:
+                entry = eb + d4 * cfg.slippage
+                sl = entry - d4 * cfg.m4_sl_usd
+                cr = (sp + cfg.slippage) / cfg.m4_sl_usd
+                w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, 36)
+                all_trades.append(
+                    {
+                        "timestamp": int(ts.timestamp()),
+                        "time_iso": ts.isoformat(),
+                        "year": int(ts.year),
+                        "setup": "M4",
+                        "setup_type": SETUP_NAMES["M4"],
+                        "direction": "BUY" if d4 == 1 else "SELL",
+                        "timeframe": "15m",
+                        "entry": round(entry, 2),
+                        "sl": round(sl, 2),
+                        "tp1": round(entry + d4 * cfg.m4_sl_usd, 2),
+                        "tp2": round(entry + d4 * cfg.m4_rr * cfg.m4_sl_usd, 2),
+                        "outcome": out_str,
+                        "win": w,
+                        "pnl_r": round(pnl_r, 3),
+                    }
+                )
+                busy_m4 = i + 4
+
     all_trades.sort(key=lambda t: t["timestamp"])
     total_days = max((df15.index[-1] - df15.index[0]).days * 5.0 / 7.0, 1.0)
 
@@ -373,7 +455,7 @@ def backtest_triple_edge(
             max_dd = max(max_dd, peak - eq)
 
         by_setup = []
-        for sid in ("M1", "M3"):
+        for sid in ("M1", "M3", "M4"):
             sub = [t for t in tr_list if t["setup"] == sid]
             if not sub:
                 continue
@@ -512,6 +594,19 @@ class LiveTripleTracker:
                 "age": (n15 - 1) - fcidx,
             }
 
+        # M4 nearest H1/H4 SNR levels (2-way bounce, experimental)
+        pivs_live = sorted(
+            _get_snr_pivots(df_h1_raw.iloc[-180:], k=3, shift_hours=1)
+            + _get_snr_pivots(df_h4_raw.iloc[-120:], k=3, shift_hours=4),
+            key=lambda x: x[0],
+        )
+        sup_live = [lvl for pt, kind, lvl in pivs_live if pt <= ts and kind == 1][-15:]
+        res_live = [lvl for pt, kind, lvl in pivs_live if pt <= ts and kind == -1][-15:]
+        sup_below = [lvl for lvl in sup_live if lvl <= price + self.cfg.m4_tol]
+        res_above = [lvl for lvl in res_live if lvl >= price - self.cfg.m4_tol]
+        near_sup = round(max(sup_below), 2) if sup_below else (round(sup_live[-1], 2) if sup_live else None)
+        near_res = round(min(res_above), 2) if res_above else (round(res_live[-1], 2) if res_live else None)
+
         common_levels = {
             "regime": regime,
             "session": sess_label,
@@ -520,8 +615,8 @@ class LiveTripleTracker:
             "max_spread": self.cfg.max_spread,
             "base_high": round(bh_now, 2),
             "base_low": round(bl_now, 2),
-            "supply_zone": None,
-            "demand_zone": None,
+            "supply_zone": {"proximal": near_res, "distal": round(near_res + self.cfg.m4_tol, 2), "score": 1} if near_res is not None else None,
+            "demand_zone": {"proximal": near_sup, "distal": round(near_sup - self.cfg.m4_tol, 2), "score": 1} if near_sup is not None else None,
             "fvg_zone": fvg_zone,
         }
 
@@ -673,9 +768,54 @@ class LiveTripleTracker:
                     "invalidation": f"BATAL otomatis jika candle M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
                 })
 
+        # --- M4: SNR Bounce 2-Arah (Eksperimen, 24 jam, SL=TP=$8) ---
+        m4_detail = ""
+        m4_triggered = False
+        if not self.cfg.m4_enabled:
+            m4_detail = "Nonaktif"
+        elif sp > self.cfg.max_spread:
+            m4_detail = f"Spread tinggi (${sp:.2f} > ${self.cfg.max_spread:.2f})"
+        else:
+            d4 = 0
+            hit_lvl = 0.0
+            for lvl in reversed(sup_live):
+                if lvl - self.cfg.m4_tol <= float(r15["low"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) > lvl and float(r15["close"]) > float(r15["open"]):
+                    d4, hit_lvl = 1, lvl
+                    break
+            if d4 == 0:
+                for lvl in reversed(res_live):
+                    if lvl - self.cfg.m4_tol <= float(r15["high"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) < lvl and float(r15["close"]) < float(r15["open"]):
+                        d4, hit_lvl = -1, lvl
+                        break
+            if d4 != 0:
+                m4_triggered = True
+                if triggered is None:
+                    sl4 = price - d4 * self.cfg.m4_sl_usd
+                    triggered = {
+                        "setup": "M4", "dir": d4, "entry": price, "sl": sl4,
+                        "tp1": price + d4 * self.cfg.m4_sl_usd,
+                        "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
+                        "invalidation": f"M4 (Eksperimen) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), pantau di Riwayat Trade.",
+                    }
+                m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} (SL/TP $8)"
+            else:
+                s_txt = f"{near_sup:.2f}" if near_sup is not None else "--"
+                r_txt = f"{near_res:.2f}" if near_res is not None else "--"
+                m4_detail = f"ABA-ABA 2-Arah: BUY @{s_txt} | SELL @{r_txt} (±$1.50, SL/TP $8)"
+                if not aba_list:
+                    aba_list.append({
+                        "setup": "M4",
+                        "name": SETUP_NAMES["M4"],
+                        "direction": "BUY" if (near_sup is not None and (near_res is None or abs(price - near_sup) <= abs(near_res - price))) else "SELL",
+                        "zone": f"Support {s_txt} / Resistance {r_txt} (±$1.50)",
+                        "trigger": "Entry saat candle M15 menyentuh SNR & close memantul (SL/TP tetap $8, 1:1).",
+                        "invalidation": "BATAL jika candle M15 close menembus keluar zona ±$1.50.",
+                    })
+
         checks = [
             MethodCheck(name=SETUP_NAMES["M1"], passed=m1_triggered, detail=m1_detail),
             MethodCheck(name=SETUP_NAMES["M3"], passed=m3_triggered, detail=m3_detail),
+            MethodCheck(name=SETUP_NAMES["M4"], passed=m4_triggered, detail=m4_detail),
         ]
 
         if triggered is not None:

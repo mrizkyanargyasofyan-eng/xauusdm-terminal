@@ -216,7 +216,7 @@ export default function TradingChart({
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: true,
-          title: `S4 Supply H1 (${supplyZone.score})`,
+          title: `SNR R`,
         })
       );
     }
@@ -228,7 +228,7 @@ export default function TradingChart({
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: true,
-          title: `S4 Demand H1 (${demandZone.score})`,
+          title: `SNR S`,
         })
       );
     }
