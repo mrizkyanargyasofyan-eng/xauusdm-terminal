@@ -741,6 +741,7 @@ class LiveTripleTracker:
                         "name": SETUP_NAMES["M1"],
                         "direction": "BUY" if d15 == 1 else "SELL",
                         "zone": f"Base M15 {bl_now:.2f}–{bh_now:.2f}",
+                        "reason": f"Arah H4 {h4_txt} & EMA M15 searah; menunggu breakout konsolidasi (Base) dengan biaya spread ≤ 5%.",
                         "trigger": f"Entry jika candle M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 65%, rasio biaya ≤ 5%).",
                         "invalidation": f"BATAL jika candle M15 close menembus luar base ({'<' if d15==1 else '>'} {inv_lvl:.2f}) atau tren H4 berubah.",
                     })
@@ -781,6 +782,7 @@ class LiveTripleTracker:
                     "name": SETUP_NAMES["M3"],
                     "direction": fvg_zone["direction"],
                     "zone": f"FVG M15 {fbot:.2f}–{ftop:.2f} (MS {ms_txt})",
+                    "reason": f"Ada celah FVG kuat (≥ 0.70×ATR) searah Market Structure {ms_txt} & tidak lawan H4 {h4_txt}.",
                     "trigger": f"Entry saat retest FVG & close bertahan {fvg_zone['direction']} (SL ≤ 2.4×ATR, biaya ≤ 11%).",
                     "invalidation": f"BATAL otomatis jika candle M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
                 })
@@ -832,6 +834,7 @@ class LiveTripleTracker:
                         "name": SETUP_NAMES["M4"],
                         "direction": target_lbl,
                         "zone": f"{'Support' if h4_b==1 else 'Resistance'} {target_lvl} (±$1.50 • H4 {h4_txt})",
+                        "reason": f"Mengikuti tren H4 {h4_txt} di level {'Support' if h4_b==1 else 'Resistance'} H1/H4 (tidak lawan arah, SL/TP tetap ${self.cfg.m4_sl_usd:.0f}).",
                         "trigger": f"Entry saat candle M15 menyentuh SNR & close memantul searah H4 (SL/TP tetap ${self.cfg.m4_sl_usd:.0f}, 1:1).",
                         "invalidation": f"BATAL jika candle M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
                     })

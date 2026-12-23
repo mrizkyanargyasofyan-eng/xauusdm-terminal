@@ -52,6 +52,7 @@ export interface AbaAbaInfo {
   name: string;
   direction: "BUY" | "SELL";
   zone: string;
+  reason?: string;
   trigger: string;
   invalidation: string;
 }

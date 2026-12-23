@@ -655,6 +655,11 @@ export default function Home() {
                 <div className="space-y-2 text-xs">
                   <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
                     <div className="font-bold text-slate-900">{aba.name}</div>
+                    {aba.reason && (
+                      <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5">
+                        <span className="font-semibold">Alasan Rencana Entry:</span> {aba.reason}
+                      </div>
+                    )}
                     <div className="text-slate-700">
                       <span className="font-semibold">Area / Zona:</span> {aba.zone}
                     </div>
