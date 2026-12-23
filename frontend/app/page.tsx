@@ -38,6 +38,7 @@ export default function Home() {
   const [report, setReport] = useState<TripleBacktestReport | null>(null);
   const [liveStats, setLiveStats] = useState<TripleStats | null>(null);
   const [activeTab, setActiveTab] = useState<"live" | "full">("live");
+  const [methodFilter, setMethodFilter] = useState<"ALL" | "M1" | "M3" | "M4">("ALL");
   const [loading, setLoading] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
   const [tickUp, setTickUp] = useState<boolean>(true);
@@ -228,6 +229,9 @@ export default function Home() {
                       }`}
                     >
                       M3: {m3ActiveNow ? "ON" : "OFF"}
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                      M4: 24J
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">
                       Spread: ${data.spread?.toFixed(2)}
@@ -444,12 +448,34 @@ export default function Home() {
                   )}
 
                   {/* Trade History Table */}
-                  {activeStats.trades.length > 0 ? (
+                  {activeStats.trades.length > 0 ? (() => {
+                    const filteredTrades =
+                      methodFilter === "ALL"
+                        ? activeStats.trades
+                        : activeStats.trades.filter((t) => t.setup === methodFilter);
+                    return (
                     <div className="pt-2 border-t border-slate-200 space-y-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        {activeTab === "live"
-                          ? `Riwayat Trade Live (${activeStats.trades.length} terbaru dari total ${activeStats.total_trades})`
-                          : `Riwayat Trade Referensi (${activeStats.trades.length} terbaru)`}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          {activeTab === "live"
+                            ? `Riwayat Trade Live (${filteredTrades.length} tampil • total semua ${activeStats.total_trades}, WR ${activeStats.win_rate}%)`
+                            : `Riwayat Trade Referensi (${filteredTrades.length} tampil • WR semua ${activeStats.win_rate}%)`}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {(["ALL", "M1", "M3", "M4"] as const).map((mf) => (
+                            <button
+                              key={mf}
+                              onClick={() => setMethodFilter(mf)}
+                              className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                                methodFilter === mf
+                                  ? "bg-slate-900 text-white border-slate-900"
+                                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                              }`}
+                            >
+                              {mf === "ALL" ? "Semua" : mf}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="overflow-x-auto max-h-[260px] overflow-y-auto border border-slate-200 rounded-lg">
                         <table className="w-full text-[11px] text-left">
@@ -467,7 +493,7 @@ export default function Home() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 font-mono">
-                            {activeStats.trades.map((t, i) => (
+                            {filteredTrades.map((t, i) => (
                               <tr key={`${t.timestamp}-${i}`} className="hover:bg-slate-50/70">
                                 <td className="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">
                                   {t.time_iso.slice(0, 16).replace("T", " ")}
@@ -499,7 +525,8 @@ export default function Home() {
                         </table>
                       </div>
                     </div>
-                  ) : (
+                    );
+                  })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
                       Belum ada riwayat trade live. Setiap sinyal yang selesai (TP / SL) mulai sekarang akan otomatis tercatat di sini.
                     </div>
