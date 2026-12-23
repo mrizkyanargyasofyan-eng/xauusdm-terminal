@@ -156,8 +156,7 @@ def health() -> dict[str, Any]:
 
 @app.post("/api/reset-trade")
 def reset_trade() -> dict[str, Any]:
-    tracker.reset_running()
-    return {"status": "reset"}
+    return {"status": "disabled", "message": "Posisi ditutup otomatis oleh sistem saat TP/SL kena."}
 
 
 @app.get("/api/live-trades")

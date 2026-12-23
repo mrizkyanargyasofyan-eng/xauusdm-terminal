@@ -116,14 +116,6 @@ export default function Home() {
     };
   }, [timeframe]);
 
-  const handleReset = async () => {
-    try {
-      await fetch(`${API_BASE}/api/reset-trade`, { method: "POST" });
-    } catch {
-      // ignore
-    }
-  };
-
   const priceParts = splitPipette(data?.price ?? 0);
   const sig = data?.signal ?? null;
   const isBuy = sig?.direction === "BUY";
@@ -489,6 +481,7 @@ export default function Home() {
                               <th className="py-1.5 px-2">SL</th>
                               <th className="py-1.5 px-2">TP2</th>
                               <th className="py-1.5 px-2">Hasil</th>
+                              <th className="py-1.5 px-2">Alasan Entry</th>
                               <th className="py-1.5 px-2.5 text-right">PnL (R)</th>
                             </tr>
                           </thead>
@@ -511,6 +504,9 @@ export default function Home() {
                                 <td className="py-1.5 px-2 text-rose-600">{t.sl.toFixed(2)}</td>
                                 <td className="py-1.5 px-2 text-emerald-600">{t.tp2.toFixed(2)}</td>
                                 <td className="py-1.5 px-2 font-sans text-slate-700">{t.outcome}</td>
+                                <td className="py-1.5 px-2 font-sans text-slate-600 max-w-[220px]">
+                                  {t.entry_reason || "-"}
+                                </td>
                                 <td
                                   className={`py-1.5 px-2.5 text-right font-bold ${
                                     t.pnl_r >= 0 ? "text-[#089981]" : "text-[#f23645]"
@@ -596,12 +592,9 @@ export default function Home() {
                     {isRunning ? `RUNNING ${sig?.direction}` : aba ? `SIAP ${aba.direction}` : "WAIT"}
                   </span>
                   {isRunning && (
-                    <button
-                      onClick={handleReset}
-                      className="px-2 py-1 rounded text-[11px] font-semibold bg-white border border-slate-300 hover:bg-slate-100 cursor-pointer"
-                    >
-                      Tutup
-                    </button>
+                    <span className="px-2 py-1 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-500">
+                      Otomatis TP/SL
+                    </span>
                   )}
                 </div>
               </div>
@@ -641,10 +634,17 @@ export default function Home() {
                       <div className="font-bold font-mono text-emerald-700">{data?.tp1?.toFixed(2)}</div>
                     </div>
                     <div className="bg-white border border-emerald-300 rounded-lg p-2">
-                      <div className="text-[10px] text-emerald-700 font-semibold">TP (1:1.2)</div>
+                      <div className="text-[10px] text-emerald-700 font-semibold">
+                        TP ({sig.risk_reward ? `1:${sig.risk_reward}` : "1:1.2"})
+                      </div>
                       <div className="font-bold font-mono text-emerald-800">{data?.tp2?.toFixed(2)}</div>
                     </div>
                   </div>
+                  {sig.reason && (
+                    <div className="text-[11px] text-slate-700 bg-sky-50/70 border border-sky-200 rounded p-2">
+                      <span className="font-semibold text-sky-900">Alasan Entry:</span> {sig.reason}
+                    </div>
+                  )}
                   {sig.aba_aba_condition && (
                     <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded p-2">
                       {sig.aba_aba_condition}
@@ -692,7 +692,7 @@ export default function Home() {
               ) : (
                 <div className="flex items-start gap-2 text-xs text-slate-600">
                   <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <span>{sig?.reason ?? "Menunggu setup M1 / S4 / M3..."}</span>
+                  <span>{sig?.reason ?? "Menunggu setup M1 / M3 / M4..."}</span>
                 </div>
               )}
             </div>

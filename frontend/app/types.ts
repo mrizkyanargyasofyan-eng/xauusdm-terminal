@@ -116,6 +116,7 @@ export interface TripleTrade {
   outcome: string;
   win: number;
   pnl_r: number;
+  entry_reason?: string;
 }
 
 export interface TripleStats {

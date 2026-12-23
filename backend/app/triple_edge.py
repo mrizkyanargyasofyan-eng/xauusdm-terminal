@@ -25,7 +25,7 @@ LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_tra
 SETUP_NAMES = {
     "M1": "M1: Momentum Break Base (M15)",
     "M3": "M3: FVG Pullback (M15)",
-    "M4": "M4: SNR Bounce 2-Arah (dalam pengembangan)",
+    "M4": "M4: SNR Bounce H4 (dalam pengembangan)",
 }
 
 
@@ -136,12 +136,14 @@ class TripleConfig:
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.65
     m1_rr: float = 1.2
-    # M4 (SNR Bounce 2-Arah dalam pengembangan) params
+    # M4 (SNR Bounce searah H4 dalam pengembangan) params
     m4_enabled: bool = True
+    m4_require_h4: bool = True
     m4_tol: float = 1.50
     m4_max_entry_dist: float = 5.50
-    m4_sl_usd: float = 8.00
+    m4_sl_usd: float = 12.00
     m4_rr: float = 1.0
+    m4_max_bars: int = 48
     ms_fractal_k: int = 4
     time_stop_m15: int = 24
 
@@ -340,6 +342,7 @@ def backtest_triple_edge(
                                 "outcome": out_str,
                                 "win": w,
                                 "pnl_r": round(pnl_r, 3),
+                                "entry_reason": f"Break Base M15 {bl:.2f}–{bh:.2f} searah H4, body {br*100:.0f}% (≥65%), biaya ≤5%",
                             }
                         )
                         busy_m1 = i + 4
@@ -388,6 +391,7 @@ def backtest_triple_edge(
                             "outcome": out_str,
                             "win": w,
                             "pnl_r": round(pnl_r, 3),
+                            "entry_reason": f"Pullback FVG {bot:.2f}–{top:.2f} searah MS & tidak lawan H4",
                         }
                     )
                     busy_m3 = i + 4
@@ -409,12 +413,15 @@ def backtest_triple_edge(
                     if lvl - cfg.m4_tol <= hi[i] <= lvl + cfg.m4_tol and cl[i] < lvl and cl[i] < op[i]:
                         d4, hit_lvl4 = -1, lvl
                         break
+            if d4 != 0 and cfg.m4_require_h4 and d4 != int(h4b[i]):
+                d4 = 0
             if d4 != 0:
                 entry = eb + d4 * cfg.slippage
-                if abs(entry - hit_lvl4) <= cfg.m4_max_entry_dist:
+                dist_lvl = abs(entry - hit_lvl4)
+                if dist_lvl <= cfg.m4_max_entry_dist:
                     sl = entry - d4 * cfg.m4_sl_usd
                     cr = (sp + cfg.slippage) / cfg.m4_sl_usd
-                    w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, 36)
+                    w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, cfg.m4_max_bars)
                     all_trades.append(
                         {
                             "timestamp": int(ts.timestamp()),
@@ -431,6 +438,7 @@ def backtest_triple_edge(
                             "outcome": out_str,
                             "win": w,
                             "pnl_r": round(pnl_r, 3),
+                            "entry_reason": f"Pantulan {'Support' if d4==1 else 'Resistance'} {hit_lvl4:.2f} searah H4 (jarak ${dist_lvl:.2f})",
                         }
                     )
                     busy_m4 = i + 4
@@ -654,14 +662,16 @@ class LiveTripleTracker:
                             "outcome": closed_outcome,
                             "win": 1 if closed_outcome == "WIN_TP" else 0,
                             "pnl_r": round(float(pnl_r), 3),
+                            "entry_reason": r.get("entry_reason", ""),
                         }
                     )
-                    self._last_msg = f"{r['setup']} {'BUY' if d==1 else 'SELL'} selesai: {'TP HIT!' if closed_outcome == 'WIN_TP' else 'STOP LOSS.'}"
+                    self._last_msg = f"{r['setup']} {'BUY' if d==1 else 'SELL'} selesai otomatis: {'TP HIT!' if closed_outcome == 'WIN_TP' else 'STOP LOSS.'}"
                     self._running = None
             if self._running is not None:
                 pnl = d * (price - r["entry"])
                 rr_lbl = "1:1" if r["setup"] == "M4" else "1:1.2"
                 rr_num = 1.0 if r["setup"] == "M4" else 1.2
+                reason_txt = r.get("entry_reason", "")
                 return {
                     **common_levels,
                     "signal": TradeSignal(
@@ -675,7 +685,7 @@ class LiveTripleTracker:
                         ai_confidence=0.0,
                         method_score=2,
                         checks=r["checks"],
-                        reason=f"RUNNING {r['setup']} ({pnl:+.2f}$). TP {r['tp2']:.2f} ({rr_lbl}) | SL {r['sl']:.2f}.",
+                        reason=reason_txt or f"RUNNING {r['setup']} ({pnl:+.2f}$). TP {r['tp2']:.2f} ({rr_lbl}) | SL {r['sl']:.2f}.",
                         setup_type="RUNNING_TRADE",
                         features={},
                         trigger_price=round(r["entry"], 2),
@@ -717,7 +727,8 @@ class LiveTripleTracker:
                         triggered = {
                             "setup": "M1", "dir": d15, "entry": price, "sl": sl_p,
                             "tp1": price + d15 * risk, "tp2": price + d15 * self.cfg.m1_rr * risk,
-                            "invalidation": f"SL di luar base {sl_p:.2f} (batal jika harga balik menembus base).",
+                            "invalidation": f"SL di luar base {sl_p:.2f} (ditutup otomatis oleh sistem saat TP/SL kena).",
+                            "entry_reason": f"Break Base M15 {bl_prev:.2f}–{bh_prev:.2f} searah H4 {h4_txt}, body {br15*100:.0f}% (≥65%), rasio biaya ≤5%.",
                         }
                         m1_detail = f"TERPICU {'BUY' if d15==1 else 'SELL'} breakout base {bl_prev:.2f}–{bh_prev:.2f}"
             if not m1_triggered:
@@ -758,7 +769,8 @@ class LiveTripleTracker:
                         triggered = {
                             "setup": "M3", "dir": fd, "entry": price, "sl": sl_f,
                             "tp1": price + fd * risk, "tp2": price + fd * self.cfg.m3_rr * risk,
-                            "invalidation": f"SL di luar celah FVG {sl_f:.2f}.",
+                            "invalidation": f"SL di luar celah FVG {sl_f:.2f} (ditutup otomatis oleh sistem saat TP/SL kena).",
+                            "entry_reason": f"Pullback retest FVG {fbot:.2f}–{ftop:.2f} searah MS {ms_txt} & tidak lawan H4 {h4_txt}.",
                         }
                     m3_detail = f"TERPICU {'BUY' if fd==1 else 'SELL'} retest FVG {fbot:.2f}–{ftop:.2f}"
             if not m3_triggered:
@@ -773,50 +785,55 @@ class LiveTripleTracker:
                     "invalidation": f"BATAL otomatis jika candle M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
                 })
 
-        # --- M4: SNR Bounce 2-Arah (Eksperimen, 24 jam, SL=TP=$8) ---
+        # --- M4: SNR Bounce searah H4 (dalam pengembangan, 24 jam, SL=TP=$12) ---
         m4_detail = ""
         m4_triggered = False
         if not self.cfg.m4_enabled:
             m4_detail = "Nonaktif"
         elif sp > self.cfg.max_spread:
             m4_detail = f"Spread tinggi (${sp:.2f} > ${self.cfg.max_spread:.2f})"
+        elif self.cfg.m4_require_h4 and h4_b == 0:
+            m4_detail = "H4 Bias NETRAL • Menunggu arah tren H4 jelas"
         else:
             d4 = 0
             hit_lvl = 0.0
-            for lvl in reversed(sup_live):
-                if lvl - self.cfg.m4_tol <= float(r15["low"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) > lvl and float(r15["close"]) > float(r15["open"]):
-                    d4, hit_lvl = 1, lvl
-                    break
-            if d4 == 0:
+            if (not self.cfg.m4_require_h4) or h4_b == 1:
+                for lvl in reversed(sup_live):
+                    if lvl - self.cfg.m4_tol <= float(r15["low"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) > lvl and float(r15["close"]) > float(r15["open"]):
+                        d4, hit_lvl = 1, lvl
+                        break
+            if d4 == 0 and ((not self.cfg.m4_require_h4) or h4_b == -1):
                 for lvl in reversed(res_live):
                     if lvl - self.cfg.m4_tol <= float(r15["high"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) < lvl and float(r15["close"]) < float(r15["open"]):
                         d4, hit_lvl = -1, lvl
                         break
             if d4 != 0 and abs(price - hit_lvl) <= self.cfg.m4_max_entry_dist:
                 m4_triggered = True
+                dist_lvl = abs(price - hit_lvl)
                 if triggered is None:
                     sl4 = price - d4 * self.cfg.m4_sl_usd
                     triggered = {
                         "setup": "M4", "dir": d4, "entry": price, "sl": sl4,
                         "tp1": price + d4 * self.cfg.m4_sl_usd,
                         "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
-                        "invalidation": f"M4 (dalam pengembangan) • SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}), maks jarak zona ${self.cfg.m4_max_entry_dist:.1f}.",
+                        "invalidation": f"SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}) • ditutup otomatis oleh sistem saat TP/SL kena.",
+                        "entry_reason": f"Pantulan {'Support' if d4==1 else 'Resistance'} H1/H4 {hit_lvl:.2f} searah tren H4 {h4_txt} (jarak ${dist_lvl:.2f} dari zona).",
                     }
-                m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} (SL/TP $8)"
+                m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} searah H4 {h4_txt} (SL/TP ${self.cfg.m4_sl_usd:.0f})"
             elif d4 != 0:
                 m4_detail = f"Dilewati: harga sudah terlalu jauh dari SNR {hit_lvl:.2f} (${abs(price - hit_lvl):.2f} > ${self.cfg.m4_max_entry_dist:.1f})"
             else:
-                s_txt = f"{near_sup:.2f}" if near_sup is not None else "--"
-                r_txt = f"{near_res:.2f}" if near_res is not None else "--"
-                m4_detail = f"ABA-ABA 2-Arah: BUY @{s_txt} | SELL @{r_txt} (±$1.50, SL/TP $8, maks $5.50 dari zona)"
+                target_lbl = "BUY" if h4_b == 1 else "SELL"
+                target_lvl = f"{near_sup:.2f}" if h4_b == 1 and near_sup is not None else (f"{near_res:.2f}" if h4_b == -1 and near_res is not None else "--")
+                m4_detail = f"ABA-ABA searah H4 {h4_txt}: {target_lbl} @{target_lvl} (±$1.50, SL/TP ${self.cfg.m4_sl_usd:.0f}, maks $5.50 dari zona)"
                 if not aba_list:
                     aba_list.append({
                         "setup": "M4",
                         "name": SETUP_NAMES["M4"],
-                        "direction": "BUY" if (near_sup is not None and (near_res is None or abs(price - near_sup) <= abs(near_res - price))) else "SELL",
-                        "zone": f"Support {s_txt} / Resistance {r_txt} (±$1.50)",
-                        "trigger": "Entry saat candle M15 menyentuh SNR & close memantul (SL/TP tetap $8, 1:1).",
-                        "invalidation": "BATAL jika candle M15 close menembus keluar zona ±$1.50.",
+                        "direction": target_lbl,
+                        "zone": f"{'Support' if h4_b==1 else 'Resistance'} {target_lvl} (±$1.50 • H4 {h4_txt})",
+                        "trigger": f"Entry saat candle M15 menyentuh SNR & close memantul searah H4 (SL/TP tetap ${self.cfg.m4_sl_usd:.0f}, 1:1).",
+                        "invalidation": f"BATAL jika candle M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
                     })
 
         checks = [
@@ -826,6 +843,8 @@ class LiveTripleTracker:
         ]
 
         if triggered is not None:
+            rr_lbl = "1:1" if triggered["setup"] == "M4" else "1:1.2"
+            rr_num = 1.0 if triggered["setup"] == "M4" else 1.2
             self._running = {
                 "setup": triggered["setup"],
                 "dir": triggered["dir"],
@@ -836,6 +855,7 @@ class LiveTripleTracker:
                 "tp2": triggered["tp2"],
                 "tp1_hit": False,
                 "invalidation": triggered["invalidation"],
+                "entry_reason": triggered.get("entry_reason", ""),
                 "checks": checks,
             }
             return {
@@ -847,11 +867,11 @@ class LiveTripleTracker:
                     entry=round(triggered["entry"], 2),
                     sl=round(triggered["sl"], 2),
                     tp=round(triggered["tp2"], 2),
-                    risk_reward=1.2,
+                    risk_reward=rr_num,
                     ai_confidence=0.0,
                     method_score=2,
                     checks=checks,
-                    reason=f"ENTRY {triggered['setup']} | TP {triggered['tp2']:.2f} (1:1.2) | SL {triggered['sl']:.2f}.",
+                    reason=triggered.get("entry_reason") or f"ENTRY {triggered['setup']} | TP {triggered['tp2']:.2f} ({rr_lbl}) | SL {triggered['sl']:.2f}.",
                     setup_type="RUNNING_TRADE",
                     features={},
                     trigger_price=round(triggered["entry"], 2),
