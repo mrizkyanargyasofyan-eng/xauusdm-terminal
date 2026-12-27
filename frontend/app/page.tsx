@@ -6,17 +6,20 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Layers,
+  Lock,
   RefreshCw,
   ShieldAlert,
   Target,
   XCircle,
 } from "lucide-react";
 import TradingChart from "./components/TradingChart";
-import { MarketPayload, TripleBacktestReport, TripleStats } from "./types";
+import { MarketPayload, SlotState, TradeSignal, TripleBacktestReport, TripleStats } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"] as const;
+const METHOD_FILTERS = ["ALL", "M1", "M3", "M4", "N1", "N2", "N3", "N4"] as const;
 
 function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -32,13 +35,31 @@ function splitPipette(val: number): { main: string; pip: string } {
   return { main: fixed.slice(0, -1), pip: fixed.slice(-1) };
 }
 
+function outcomeBadgeClass(outcome: string): string {
+  if (outcome === "WIN_TP") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (outcome === "WIN_LOCK") return "bg-sky-50 text-sky-700 border-sky-200";
+  if (outcome === "LOSS") return "bg-rose-50 text-rose-700 border-rose-200";
+  return "bg-slate-100 text-slate-600 border-slate-200";
+}
+
+function outcomeLabel(outcome: string): string {
+  if (outcome === "WIN_TP") return "WIN TP";
+  if (outcome === "WIN_LOCK") return "LOCK +0.15R";
+  if (outcome === "LOSS") return "SL";
+  if (outcome === "TIME_WIN") return "TIME +";
+  if (outcome === "TIME_LOSS") return "TIME -";
+  return outcome;
+}
+
 export default function Home() {
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>("15m");
+  const [activeBrain, setActiveBrain] = useState<"M15" | "M5">("M15");
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [data, setData] = useState<MarketPayload | null>(null);
   const [report, setReport] = useState<TripleBacktestReport | null>(null);
   const [liveStats, setLiveStats] = useState<TripleStats | null>(null);
   const [activeTab, setActiveTab] = useState<"live" | "full">("live");
-  const [methodFilter, setMethodFilter] = useState<"ALL" | "M1" | "M3" | "M4">("ALL");
+  const [methodFilter, setMethodFilter] = useState<(typeof METHOD_FILTERS)[number]>("ALL");
   const [loading, setLoading] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
   const [tickUp, setTickUp] = useState<boolean>(true);
@@ -67,7 +88,6 @@ export default function Home() {
     fetchInitial(timeframe);
   }, [timeframe, fetchInitial]);
 
-  // Auto-sync statistik & riwayat live tanpa perlu refresh halaman
   useEffect(() => {
     const id = setInterval(async () => {
       try {
@@ -117,43 +137,61 @@ export default function Home() {
   }, [timeframe]);
 
   const priceParts = splitPipette(data?.price ?? 0);
-  const sig = data?.signal ?? null;
-  const isBuy = sig?.direction === "BUY";
-  const isSell = sig?.direction === "SELL";
-  const isRunning = sig?.setup_type === "RUNNING_TRADE" && (isBuy || isSell);
-  const aba = data?.aba_aba ?? null;
-  const pnlUsd =
-    isRunning && sig?.entry != null && data?.price != null
-      ? isBuy
-        ? data.price - sig.entry
-        : sig.entry - data.price
-      : null;
-  const slDistUsd =
-    isRunning && sig?.entry != null && sig?.sl != null ? Math.abs(sig.entry - sig.sl) : null;
-  const slDistPips = slDistUsd !== null ? slDistUsd * 10 : null;
-  const pnlR =
-    pnlUsd !== null && slDistUsd !== null && slDistUsd > 0 ? pnlUsd / slDistUsd : null;
-  const isBlocked = data?.session === "BLOCK";
-  const m3ActiveNow = data?.session !== "LATE_NY";
+  const slots = data?.slots ?? [];
+  const m15Slots = slots.filter((s) => s.brain === "M15");
+  const m5Slots = slots.filter((s) => s.brain === "M5");
+  const activeBrainSlots = activeBrain === "M15" ? m15Slots : m5Slots;
+  const otherBrain = activeBrain === "M15" ? "M5" : "M15";
+  const otherBrainSlots = activeBrain === "M15" ? m5Slots : m15Slots;
+
+  const runningInActive = activeBrainSlots.filter((s) => s.status === "RUNNING");
+  const abaInActive = activeBrainSlots.filter((s) => s.status === "ABA_ABA");
+  const waitInActive = activeBrainSlots.filter((s) => s.status === "WAIT");
+
+  const m15RunCnt = m15Slots.filter((s) => s.status === "RUNNING").length;
+  const m15AbaCnt = m15Slots.filter((s) => s.status === "ABA_ABA").length;
+  const m5RunCnt = m5Slots.filter((s) => s.status === "RUNNING").length;
+  const m5AbaCnt = m5Slots.filter((s) => s.status === "ABA_ABA").length;
+  const otherRunCnt = otherBrainSlots.filter((s) => s.status === "RUNNING").length;
+  const otherAbaCnt = otherBrainSlots.filter((s) => s.status === "ABA_ABA").length;
+
+  // Slot focused on chart (user selection -> else first running in active brain -> else first running anywhere)
+  const focusedSlot: SlotState | null =
+    slots.find((s) => s.id === selectedSlotId && s.status === "RUNNING") ??
+    runningInActive[0] ??
+    slots.find((s) => s.status === "RUNNING") ??
+    null;
+
+  const chartSignal: TradeSignal | null = focusedSlot
+    ? {
+        timestamp: data?.signal?.timestamp ?? 0,
+        time_iso: data?.signal?.time_iso ?? "",
+        direction: focusedSlot.direction ?? "WAIT",
+        entry: focusedSlot.entry,
+        sl: focusedSlot.active_sl ?? focusedSlot.sl,
+        tp: focusedSlot.tp,
+        risk_reward: focusedSlot.risk_reward,
+        ai_confidence: 0,
+        method_score: 1,
+        checks: [],
+        reason: focusedSlot.entry_reason,
+        setup_type: "RUNNING_TRADE",
+        aba_aba_condition: focusedSlot.invalidation,
+      }
+    : null;
+
+  const chartBaseHigh = activeBrain === "M5" ? (data?.base_m5_high ?? null) : (data?.base_high ?? null);
+  const chartBaseLow = activeBrain === "M5" ? (data?.base_m5_low ?? null) : (data?.base_low ?? null);
+
   const isHighSpread =
-    data?.spread != null && data?.max_spread != null && data.spread > data.max_spread;
-
-  // Progress bar jarak harga di dalam Base M1 (Entry vs Batal)
-  let baseProgressPct: number | null = null;
-  let distToEntryUsd: number | null = null;
-  let distToCancelUsd: number | null = null;
-  if (aba && aba.setup === "M1" && data?.base_high != null && data?.base_low != null) {
-    const bh = data.base_high;
-    const bl = data.base_low;
-    const span = Math.max(bh - bl, 0.01);
-    const isBuyAba = aba.direction === "BUY";
-    distToEntryUsd = Math.max(0, isBuyAba ? bh - data.price : data.price - bl);
-    distToCancelUsd = Math.max(0, isBuyAba ? data.price - bl : bh - data.price);
-    const rawPct = isBuyAba ? ((data.price - bl) / span) * 100 : ((bh - data.price) / span) * 100;
-    baseProgressPct = Math.max(0, Math.min(100, rawPct));
-  }
-
+    data?.spread != null && data?.max_spread != null && data.spread > (activeBrain === "M5" ? 0.3 : data.max_spread);
+  const m3ActiveNow = data?.session !== "LATE_NY";
   const activeStats = activeTab === "live" ? liveStats : (report?.full ?? null);
+
+  const handleSelectSlot = (slot: SlotState) => {
+    setSelectedSlotId(slot.id);
+    if (slot.brain !== activeBrain) setActiveBrain(slot.brain);
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 font-sans">
@@ -203,7 +241,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Triple-Edge: M1 Base • M3 FVG • M4 SNR (dalam pengembangan)</span>
+                <span>Dual-Brain 7 Slot Independen • TP 1:2.5 &amp; Lock +0.60R→+0.15R</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -211,7 +249,10 @@ export default function Home() {
                       {data.session}
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      M1: 24J
+                      Otak 1 M15: {m15RunCnt}R/{m15AbaCnt}A
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                      Otak 2 M5: {m5RunCnt}R/{m5AbaCnt}A
                     </span>
                     <span
                       className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
@@ -221,9 +262,6 @@ export default function Home() {
                       }`}
                     >
                       M3: {m3ActiveNow ? "ON" : "OFF"}
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                      M4: 24J
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">
                       Spread: ${data.spread?.toFixed(2)}
@@ -263,24 +301,18 @@ export default function Home() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-4 py-4 space-y-4">
-        {(isBlocked || isHighSpread) && (
+        {isHighSpread && (
           <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
             <ShieldAlert className="w-4 h-4 shrink-0" />
-            {isBlocked && (
-              <span>
-                <strong>Sesi BLOCK:</strong> Di luar jam aktif (07:00–20:00 UTC). Sinyal baru dikunci.
-              </span>
-            )}
-            {isHighSpread && (
-              <span>
-                <strong>Spread Tinggi:</strong> ${data?.spread?.toFixed(2)} &gt; batas ${data?.max_spread?.toFixed(2)}.
-              </span>
-            )}
+            <span>
+              <strong>Spread Tinggi:</strong> ${data?.spread?.toFixed(2)} &gt; batas{" "}
+              {activeBrain === "M5" ? "$0.30" : `$${data?.max_spread?.toFixed(2)}`}. Entry baru ditahan otomatis.
+            </span>
           </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Left: Chart + Live/Backtest Report (muncul kedua di HP agar ABA-ABA/RUNNING di atas) */}
+          {/* Left: Chart + Live/Backtest Report */}
           <div className="order-2 lg:order-1 lg:col-span-8 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
@@ -292,17 +324,25 @@ export default function Home() {
                     <span className="w-2.5 h-0.5 bg-sky-600 inline-block" /> EMA 50
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-0.5 bg-slate-500 inline-block" /> M1 Base (M15)
+                    <span className="w-2.5 h-0.5 bg-slate-500 inline-block" />{" "}
+                    {activeBrain === "M5" ? "Base N1 (M5)" : "Base M1 (M15)"}
+                  </span>
+                  {activeBrain === "M15" && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-0.5 bg-indigo-500 inline-block" /> M3 FVG (M15)
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-0.5 bg-rose-500 inline-block" /> SNR R (H1/H4)
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-0.5 bg-indigo-500 inline-block" /> M3 FVG (M15)
+                    <span className="w-2.5 h-0.5 bg-emerald-600 inline-block" /> SNR S (H1/H4)
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-0.5 bg-rose-500 inline-block" /> SNR R (M4)
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-0.5 bg-emerald-600 inline-block" /> SNR S (M4)
-                  </span>
+                  {focusedSlot && (
+                    <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 font-semibold text-[11px]">
+                      Fokus Chart: {focusedSlot.id} {focusedSlot.direction}
+                    </span>
+                  )}
                 </div>
                 {loading && (
                   <span className="text-xs text-slate-500 flex items-center gap-1">
@@ -315,18 +355,20 @@ export default function Home() {
                 candles={data?.candles ?? []}
                 ema20={data?.ema20 ?? []}
                 ema50={data?.ema50 ?? []}
-                signal={sig}
-                tp1={data?.tp1 ?? null}
-                tp2={data?.tp2 ?? null}
-                baseHigh={data?.base_high ?? null}
-                baseLow={data?.base_low ?? null}
+                signal={chartSignal}
+                tp1={focusedSlot?.lock_trigger ?? null}
+                tp2={focusedSlot?.tp ?? null}
+                lockActive={focusedSlot?.lock_active ?? false}
+                focusLabel={focusedSlot?.id ?? null}
+                baseHigh={chartBaseHigh}
+                baseLow={chartBaseLow}
                 supplyZone={data?.supply_zone ?? null}
                 demandZone={data?.demand_zone ?? null}
-                fvgZone={data?.fvg_zone ?? null}
+                fvgZone={activeBrain === "M15" ? (data?.fvg_zone ?? null) : null}
               />
             </div>
 
-            {/* 7-Year Backtest Report */}
+            {/* Riwayat Trade & Referensi Backtest 7 Thn */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div className="flex gap-2">
@@ -349,12 +391,13 @@ export default function Home() {
                 </div>
                 {activeTab === "live" ? (
                   <span className="text-[11px] font-mono text-slate-500">
-                    Riwayat live otomatis tercatat saat TP / SL kena
+                    Permanen • otomatis tercatat saat TP / Lock +0.15R / SL kena
                   </span>
                 ) : (
                   report?.bars && (
                     <span className="text-[11px] font-mono text-slate-500">
-                      M5 {report.bars.m5.toLocaleString()} • M15 {report.bars.m15.toLocaleString()} bar
+                      M5 {report.bars.m5.toLocaleString()} • M15 {report.bars.m15.toLocaleString()}
+                      {report.bars.m30 ? ` • M30 ${report.bars.m30.toLocaleString()}` : ""} bar
                     </span>
                   )
                 )}
@@ -362,12 +405,13 @@ export default function Home() {
 
               {activeStats && (
                 <>
+                  {/* Summary Cards: ALWAYS combined ALL methods */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    <StatBox label="Total Trade" value={`${activeStats.total_trades} (${activeStats.trades_per_day}/hr)`} />
+                    <StatBox label="Total Semua Trade" value={`${activeStats.total_trades} (${activeStats.trades_per_day}/hr)`} />
                     <StatBox
-                      label="Win Rate"
+                      label="Win Rate (Semua)"
                       value={`${activeStats.win_rate}%`}
-                      accent={activeStats.win_rate >= 48 ? "emerald" : "amber"}
+                      accent={activeStats.win_rate >= 55 ? "emerald" : "amber"}
                     />
                     <StatBox
                       label="Profit Factor"
@@ -386,12 +430,43 @@ export default function Home() {
                     />
                   </div>
 
+                  {/* Per-Brain Summary */}
+                  {activeStats.by_brain && activeStats.by_brain.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {activeStats.by_brain.map((b) => (
+                        <div
+                          key={b.brain}
+                          className={`px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                            b.brain === "M15"
+                              ? "bg-emerald-50/50 border-emerald-200"
+                              : "bg-sky-50/50 border-sky-200"
+                          }`}
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">{b.name}</div>
+                            <div className="text-[11px] font-mono text-slate-600">
+                              n={b.trades} ({b.trades_per_day}/hr) • PF {b.pf}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono">
+                            <div className="font-bold text-slate-900">WR {b.wr}%</div>
+                            <div className={`text-[11px] font-bold ${b.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+                              {b.net_r >= 0 ? "+" : ""}
+                              {b.net_r}R
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Per-Setup Breakdown */}
                   {activeStats.by_setup.length > 0 && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs text-left">
                         <thead className="text-slate-500 border-b border-slate-200">
                           <tr>
+                            <th className="py-1.5 pr-3">Otak</th>
                             <th className="py-1.5 pr-3">Metode</th>
                             <th className="py-1.5 pr-3">Trade</th>
                             <th className="py-1.5 pr-3">Win Rate</th>
@@ -402,14 +477,33 @@ export default function Home() {
                         <tbody className="divide-y divide-slate-100">
                           {activeStats.by_setup.map((s) => (
                             <tr key={s.setup}>
+                              <td className="py-1.5 pr-3">
+                                <span
+                                  className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                                    s.brain === "M5"
+                                      ? "bg-sky-50 text-sky-700 border-sky-200"
+                                      : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  }`}
+                                >
+                                  {s.brain || (s.setup.startsWith("N") ? "M5" : "M15")}
+                                </span>
+                              </td>
                               <td className="py-1.5 pr-3 font-semibold text-slate-800">{s.name}</td>
                               <td className="py-1.5 pr-3 font-mono">{s.trades}</td>
                               <td className="py-1.5 pr-3 font-mono">{s.wr}%</td>
-                              <td className={`py-1.5 pr-3 font-mono font-bold ${s.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+                              <td
+                                className={`py-1.5 pr-3 font-mono font-bold ${
+                                  s.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"
+                                }`}
+                              >
                                 {s.net_r >= 0 ? "+" : ""}
                                 {s.net_r}R
                               </td>
-                              <td className={`py-1.5 font-mono ${s.exp_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+                              <td
+                                className={`py-1.5 font-mono ${
+                                  s.exp_r >= 0 ? "text-[#089981]" : "text-[#f23645]"
+                                }`}
+                              >
                                 {s.exp_r >= 0 ? "+" : ""}
                                 {s.exp_r}R
                               </td>
@@ -446,85 +540,93 @@ export default function Home() {
                         ? activeStats.trades
                         : activeStats.trades.filter((t) => t.setup === methodFilter);
                     return (
-                    <div className="pt-2 border-t border-slate-200 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          {activeTab === "live"
-                            ? `Riwayat Trade Live (${filteredTrades.length} tampil • total semua ${activeStats.total_trades}, WR ${activeStats.win_rate}%)`
-                            : `Riwayat Trade Referensi (${filteredTrades.length} tampil • WR semua ${activeStats.win_rate}%)`}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {(["ALL", "M1", "M3", "M4"] as const).map((mf) => (
-                            <button
-                              key={mf}
-                              onClick={() => setMethodFilter(mf)}
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
-                                methodFilter === mf
-                                  ? "bg-slate-900 text-white border-slate-900"
-                                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {mf === "ALL" ? "Semua" : mf}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="overflow-x-auto max-h-[260px] overflow-y-auto border border-slate-200 rounded-lg">
-                        <table className="w-full text-[11px] text-left">
-                          <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
-                            <tr>
-                              <th className="py-1.5 px-2.5">Waktu (UTC)</th>
-                              <th className="py-1.5 px-2">Metode</th>
-                              <th className="py-1.5 px-2">Arah</th>
-                              <th className="py-1.5 px-2">TF</th>
-                              <th className="py-1.5 px-2">Entry</th>
-                              <th className="py-1.5 px-2">SL</th>
-                              <th className="py-1.5 px-2">TP2</th>
-                              <th className="py-1.5 px-2">Hasil</th>
-                              <th className="py-1.5 px-2">Alasan Entry</th>
-                              <th className="py-1.5 px-2.5 text-right">PnL (R)</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-mono">
-                            {filteredTrades.map((t, i) => (
-                              <tr key={`${t.timestamp}-${i}`} className="hover:bg-slate-50/70">
-                                <td className="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">
-                                  {t.time_iso.slice(0, 16).replace("T", " ")}
-                                </td>
-                                <td className="py-1.5 px-2 font-sans font-semibold text-slate-800">{t.setup}</td>
-                                <td
-                                  className={`py-1.5 px-2 font-bold ${
-                                    t.direction === "BUY" ? "text-[#089981]" : "text-[#f23645]"
-                                  }`}
-                                >
-                                  {t.direction}
-                                </td>
-                                <td className="py-1.5 px-2 text-slate-500">{t.timeframe}</td>
-                                <td className="py-1.5 px-2">{t.entry.toFixed(2)}</td>
-                                <td className="py-1.5 px-2 text-rose-600">{t.sl.toFixed(2)}</td>
-                                <td className="py-1.5 px-2 text-emerald-600">{t.tp2.toFixed(2)}</td>
-                                <td className="py-1.5 px-2 font-sans text-slate-700">{t.outcome}</td>
-                                <td className="py-1.5 px-2 font-sans text-slate-600 max-w-[220px]">
-                                  {t.entry_reason || "-"}
-                                </td>
-                                <td
-                                  className={`py-1.5 px-2.5 text-right font-bold ${
-                                    t.pnl_r >= 0 ? "text-[#089981]" : "text-[#f23645]"
-                                  }`}
-                                >
-                                  {t.pnl_r >= 0 ? "+" : ""}
-                                  {t.pnl_r.toFixed(2)}R
-                                </td>
-                              </tr>
+                      <div className="pt-2 border-t border-slate-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            {activeTab === "live"
+                              ? `Riwayat Trade Live (${filteredTrades.length} tampil • total semua ${activeStats.total_trades}, WR ${activeStats.win_rate}%)`
+                              : `Riwayat Trade Referensi (${filteredTrades.length} tampil • WR semua ${activeStats.win_rate}%)`}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {METHOD_FILTERS.map((mf) => (
+                              <button
+                                key={mf}
+                                onClick={() => setMethodFilter(mf)}
+                                className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                                  methodFilter === mf
+                                    ? "bg-slate-900 text-white border-slate-900"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                                }`}
+                              >
+                                {mf === "ALL" ? "Semua" : mf}
+                              </button>
                             ))}
-                          </tbody>
-                        </table>
+                          </div>
+                        </div>
+                        <div className="overflow-x-auto max-h-[280px] overflow-y-auto border border-slate-200 rounded-lg">
+                          <table className="w-full text-[11px] text-left">
+                            <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                              <tr>
+                                <th className="py-1.5 px-2.5">Waktu (UTC)</th>
+                                <th className="py-1.5 px-2">Metode</th>
+                                <th className="py-1.5 px-2">Arah</th>
+                                <th className="py-1.5 px-2">TF</th>
+                                <th className="py-1.5 px-2">Entry</th>
+                                <th className="py-1.5 px-2">SL</th>
+                                <th className="py-1.5 px-2">TP (1:2.5)</th>
+                                <th className="py-1.5 px-2">Hasil</th>
+                                <th className="py-1.5 px-2">Alasan Entry</th>
+                                <th className="py-1.5 px-2.5 text-right">PnL (R)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-mono">
+                              {filteredTrades.map((t, i) => (
+                                <tr key={`${t.timestamp}-${t.setup}-${i}`} className="hover:bg-slate-50/70">
+                                  <td className="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">
+                                    {t.time_iso.slice(0, 16).replace("T", " ")}
+                                  </td>
+                                  <td className="py-1.5 px-2 font-sans font-semibold text-slate-800">{t.setup}</td>
+                                  <td
+                                    className={`py-1.5 px-2 font-bold ${
+                                      t.direction === "BUY" ? "text-[#089981]" : "text-[#f23645]"
+                                    }`}
+                                  >
+                                    {t.direction}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-slate-500">{t.timeframe}</td>
+                                  <td className="py-1.5 px-2">{t.entry.toFixed(2)}</td>
+                                  <td className="py-1.5 px-2 text-rose-600">{t.sl.toFixed(2)}</td>
+                                  <td className="py-1.5 px-2 text-emerald-600">{t.tp2.toFixed(2)}</td>
+                                  <td className="py-1.5 px-2 font-sans">
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${outcomeBadgeClass(
+                                        t.outcome
+                                      )}`}
+                                    >
+                                      {outcomeLabel(t.outcome)}
+                                    </span>
+                                  </td>
+                                  <td className="py-1.5 px-2 font-sans text-slate-600 max-w-[220px]">
+                                    {t.entry_reason || "-"}
+                                  </td>
+                                  <td
+                                    className={`py-1.5 px-2.5 text-right font-bold ${
+                                      t.pnl_r >= 0 ? "text-[#089981]" : "text-[#f23645]"
+                                    }`}
+                                  >
+                                    {t.pnl_r >= 0 ? "+" : ""}
+                                    {t.pnl_r.toFixed(2)}R
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-                    </div>
                     );
                   })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
-                      Belum ada riwayat trade live. Setiap sinyal yang selesai (TP / SL) mulai sekarang akan otomatis tercatat di sini.
+                      Belum ada riwayat trade live. Setiap sinyal dari 7 slot yang selesai (TP 1:2.5 / Lock +0.15R / SL) akan otomatis tercatat di sini.
                     </div>
                   )}
                 </>
@@ -532,8 +634,9 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right: Regime, Signal / ABA-ABA & Method Status (muncul paling atas di HP) */}
+          {/* Right: Konteks Pasar + 2-Brain Tabs + Multi-Card RUNNING & ABA-ABA */}
           <div className="order-1 lg:order-2 lg:col-span-4 space-y-4">
+            {/* Konteks Pasar */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
                 <Activity className="w-4 h-4 text-[#1d75d8]" /> Konteks Pasar
@@ -543,199 +646,367 @@ export default function Home() {
                   <div className="text-[10px] text-slate-400">Tren M15</div>
                   <div className="font-bold text-slate-900">{data?.regime ?? "--"}</div>
                 </div>
-                <div
-                  className={`p-2 rounded border ${
-                    isBlocked ? "bg-amber-50 border-amber-300" : "bg-slate-50 border-slate-200"
-                  }`}
-                >
+                <div className="p-2 rounded bg-slate-50 border border-slate-200">
                   <div className="text-[10px] text-slate-400">Sesi</div>
-                  <div className={`font-bold ${isBlocked ? "text-amber-700" : "text-slate-900"}`}>
-                    {data?.session ?? "--"}
-                  </div>
+                  <div className="font-bold text-slate-900">{data?.session ?? "--"}</div>
                 </div>
                 <div className="p-2 rounded bg-slate-50 border border-slate-200">
                   <div className="text-[10px] text-slate-400">Bias H4</div>
-                  <div className="font-bold text-slate-900">{data?.h4_bias ?? "--"}</div>
+                  <div className="font-bold text-slate-900 text-[11px]">{data?.h4_bias ?? "--"}</div>
                 </div>
               </div>
+              {data?.four_tf_label && (
+                <div className="px-2.5 py-1.5 rounded bg-sky-50/70 border border-sky-200 text-[11px] font-mono text-sky-900 flex items-center justify-between gap-2">
+                  <span className="font-sans font-semibold text-sky-700">4-TF (Otak 2):</span>
+                  <span className="truncate">{data.four_tf_label}</span>
+                </div>
+              )}
             </div>
 
-            {/* Active Signal or ABA-ABA Card */}
-            <div
-              className={`rounded-xl border p-4 shadow-xs space-y-3 ${
-                isBuy
-                  ? "bg-emerald-50 border-emerald-300"
-                  : isSell
-                  ? "bg-rose-50 border-rose-300"
-                  : aba
-                  ? "bg-amber-50 border-amber-300"
-                  : "bg-white border-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Target className="w-3.5 h-3.5" />
-                  {isRunning ? "Posisi Aktif" : aba ? "ABA-ABA Sebelum Entry" : "Sinyal Triple-Edge"}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                      isBuy
-                        ? "bg-[#089981] text-white"
-                        : isSell
-                        ? "bg-[#f23645] text-white"
-                        : aba
-                        ? "bg-amber-500 text-white"
-                        : "bg-slate-200 text-slate-700"
-                    }`}
-                  >
-                    {isRunning ? `RUNNING ${sig?.direction}` : aba ? `SIAP ${aba.direction}` : "WAIT"}
+            {/* 2 Brain Switcher Tabs */}
+            <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => setActiveBrain("M15")}
+                  className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    activeBrain === "M15"
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="text-[11px] font-bold flex items-center gap-1">
+                    <Layers className="w-3.5 h-3.5 shrink-0" /> Otak 1: M15
+                  </div>
+                  <div className="flex items-center justify-between mt-0.5 text-[10px] font-mono">
+                    <span className={activeBrain === "M15" ? "text-slate-300" : "text-slate-500"}>
+                      M1 / M3 / M4
+                    </span>
+                    <span className="flex items-center gap-1">
+                      {m15RunCnt > 0 && (
+                        <span className="px-1.5 rounded bg-emerald-500 text-white font-bold">{m15RunCnt}R</span>
+                      )}
+                      {m15AbaCnt > 0 && (
+                        <span className="px-1.5 rounded bg-amber-500 text-white font-bold">{m15AbaCnt}A</span>
+                      )}
+                    </span>
+                  </div>
+                </button>
+                <button
+                  onClick={() => setActiveBrain("M5")}
+                  className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
+                    activeBrain === "M5"
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="text-[11px] font-bold flex items-center gap-1">
+                    <Layers className="w-3.5 h-3.5 shrink-0" /> Otak 2: M5
+                  </div>
+                  <div className="flex items-center justify-between mt-0.5 text-[10px] font-mono">
+                    <span className={activeBrain === "M5" ? "text-slate-300" : "text-slate-500"}>
+                      N1 / N2 / N3 / N4
+                    </span>
+                    <span className="flex items-center gap-1">
+                      {m5RunCnt > 0 && (
+                        <span className="px-1.5 rounded bg-emerald-500 text-white font-bold">{m5RunCnt}R</span>
+                      )}
+                      {m5AbaCnt > 0 && (
+                        <span className="px-1.5 rounded bg-amber-500 text-white font-bold">{m5AbaCnt}A</span>
+                      )}
+                    </span>
+                  </div>
+                </button>
+              </div>
+              {(otherRunCnt > 0 || otherAbaCnt > 0) && (
+                <button
+                  onClick={() => setActiveBrain(otherBrain)}
+                  className="w-full text-[11px] px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition cursor-pointer flex items-center justify-between"
+                >
+                  <span>
+                    Di <strong>Otak {otherBrain === "M15" ? "1 (M15)" : "2 (M5)"}</strong> ada:{" "}
+                    {otherRunCnt > 0 ? `${otherRunCnt} RUNNING` : ""}
+                    {otherRunCnt > 0 && otherAbaCnt > 0 ? " • " : ""}
+                    {otherAbaCnt > 0 ? `${otherAbaCnt} ABA-ABA` : ""}
                   </span>
-                  {isRunning && (
-                    <span className="px-2 py-1 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-500">
-                      Otomatis TP/SL
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {isRunning && pnlUsd !== null && (
-                <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs space-y-1 font-mono">
-                  <div className="flex justify-between">
-                    <span className="font-sans text-slate-500">Floating P&amp;L</span>
-                    <span className={`font-bold ${pnlUsd >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
-                      {pnlUsd >= 0 ? "+" : ""}
-                      {pnlUsd.toFixed(2)}$
-                      {pnlR !== null && ` (${pnlR >= 0 ? "+" : ""}${pnlR.toFixed(2)}R)`}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    Risiko SL:{" "}
-                    {slDistUsd !== null ? `${slDistUsd.toFixed(2)}$ (${slDistPips?.toFixed(0)} pip)` : "--"}
-                  </div>
-                </div>
-              )}
-
-              {isRunning && sig ? (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="bg-white border border-slate-200 rounded-lg p-2">
-                      <div className="text-[10px] text-sky-600 font-semibold">ENTRY</div>
-                      <div className="font-bold font-mono">{sig.entry?.toFixed(2)}</div>
-                    </div>
-                    <div className="bg-white border border-rose-200 rounded-lg p-2">
-                      <div className="text-[10px] text-rose-600 font-semibold">SL</div>
-                      <div className="font-bold font-mono text-rose-700">{sig.sl?.toFixed(2)}</div>
-                    </div>
-                    <div className="bg-white border border-emerald-200 rounded-lg p-2">
-                      <div className="text-[10px] text-emerald-600 font-semibold">
-                        TP1 (1:1) {data?.tp1_hit ? "✓" : ""}
-                      </div>
-                      <div className="font-bold font-mono text-emerald-700">{data?.tp1?.toFixed(2)}</div>
-                    </div>
-                    <div className="bg-white border border-emerald-300 rounded-lg p-2">
-                      <div className="text-[10px] text-emerald-700 font-semibold">
-                        TP ({sig.risk_reward ? `1:${sig.risk_reward}` : "1:1.2"})
-                      </div>
-                      <div className="font-bold font-mono text-emerald-800">{data?.tp2?.toFixed(2)}</div>
-                    </div>
-                  </div>
-                  {sig.reason && (
-                    <div className="text-[11px] text-slate-700 bg-sky-50/70 border border-sky-200 rounded p-2">
-                      <span className="font-semibold text-sky-900">Alasan Entry:</span> {sig.reason}
-                    </div>
-                  )}
-                  {sig.aba_aba_condition && (
-                    <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded p-2">
-                      {sig.aba_aba_condition}
-                    </div>
-                  )}
-                </div>
-              ) : aba ? (
-                <div className="space-y-2 text-xs">
-                  <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
-                    <div className="font-bold text-slate-900">{aba.name}</div>
-                    {aba.reason && (
-                      <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5">
-                        <span className="font-semibold">Alasan Rencana Entry:</span> {aba.reason}
-                      </div>
-                    )}
-                    <div className="text-slate-700">
-                      <span className="font-semibold">Area / Zona:</span> {aba.zone}
-                    </div>
-                    <div className="text-slate-700">
-                      <span className="font-semibold">Syarat Entry:</span> {aba.trigger}
-                    </div>
-                    {baseProgressPct !== null && distToEntryUsd !== null && distToCancelUsd !== null && (
-                      <div className="pt-1.5 space-y-1">
-                        <div className="flex justify-between text-[10px] font-mono">
-                          <span className="text-rose-600 font-semibold">
-                            Batal: {(distToCancelUsd * 10).toFixed(1)} pip
-                          </span>
-                          <span className="text-emerald-700 font-semibold">
-                            Ke Entry: {(distToEntryUsd * 10).toFixed(1)} pip
-                          </span>
-                        </div>
-                        <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full transition-all duration-300 ${
-                              aba.direction === "BUY" ? "bg-[#089981]" : "bg-[#f23645]"
-                            }`}
-                            style={{ width: `${baseProgressPct}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 flex items-start gap-2 text-rose-800">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                    <span>
-                      <strong>Syarat Batal:</strong> {aba.invalidation}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-start gap-2 text-xs text-slate-600">
-                  <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <span>{sig?.reason ?? "Menunggu setup M1 / M3 / M4..."}</span>
-                </div>
+                  <span className="font-bold">Lihat →</span>
+                </button>
               )}
             </div>
 
-            {/* 3-Method Status & Tailored Aba-Aba */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Status &amp; Aba-Aba (3 Metode)
-                </h2>
-                <span className="text-[11px] font-mono text-slate-500">M1/M3 1:1.2 • M4 1:1</span>
+            {/* Multiple Simultaneous RUNNING Cards */}
+            {runningInActive.map((slot) => (
+              <RunningSlotCard
+                key={slot.id}
+                slot={slot}
+                isFocused={focusedSlot?.id === slot.id}
+                onSelect={() => handleSelectSlot(slot)}
+              />
+            ))}
+
+            {/* Multiple Simultaneous ABA-ABA Cards */}
+            {abaInActive.map((slot) => (
+              <AbaSlotCard
+                key={slot.id}
+                slot={slot}
+                price={data?.price ?? null}
+                baseHigh={slot.id === "N1" ? (data?.base_m5_high ?? null) : slot.id === "M1" ? (data?.base_high ?? null) : null}
+                baseLow={slot.id === "N1" ? (data?.base_m5_low ?? null) : slot.id === "M1" ? (data?.base_low ?? null) : null}
+                onSelect={() => handleSelectSlot(slot)}
+              />
+            ))}
+
+            {runningInActive.length === 0 && abaInActive.length === 0 && (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex items-start gap-2 text-xs text-slate-600">
+                <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                <span>
+                  Belum ada sinyal aktif / ABA-ABA di{" "}
+                  <strong>{activeBrain === "M15" ? "Otak 1 (M15)" : "Otak 2 (M5)"}</strong>. Semua slot tetap memantau 24/7 secara independen.
+                </span>
               </div>
-              {(sig?.checks ?? []).map((chk) => (
+            )}
+
+            {/* All Slots Status List for Active Brain */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Status Slot {activeBrain === "M15" ? "Otak 1 (M15)" : "Otak 2 (M5)"}
+                </h2>
+                <span className="text-[10px] font-mono text-slate-500">
+                  TP 1:2.5 • Lock +0.60R→+0.15R
+                </span>
+              </div>
+              {(activeBrainSlots.length > 0 ? activeBrainSlots : waitInActive).map((slot) => (
                 <div
-                  key={chk.name}
+                  key={slot.id}
+                  onClick={() => slot.status === "RUNNING" && handleSelectSlot(slot)}
                   className={`px-2.5 py-2 rounded-lg border text-xs ${
-                    chk.passed
-                      ? "bg-emerald-50 border-emerald-200"
-                      : chk.detail.startsWith("ABA-ABA")
+                    slot.status === "RUNNING"
+                      ? "bg-emerald-50 border-emerald-200 cursor-pointer hover:border-emerald-400"
+                      : slot.status === "ABA_ABA"
                       ? "bg-amber-50/70 border-amber-200"
                       : "bg-slate-50 border-slate-200"
                   }`}
                 >
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className={chk.passed ? "text-emerald-800" : "text-slate-800"}>{chk.name}</span>
-                    {chk.passed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#089981]" />
+                  <div className="flex items-center justify-between font-semibold gap-2">
+                    <span className={slot.status === "RUNNING" ? "text-emerald-800" : "text-slate-800"}>
+                      {slot.name}
+                    </span>
+                    {slot.status === "RUNNING" ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#089981] shrink-0" />
+                    ) : slot.status === "ABA_ABA" ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                     ) : (
-                      <XCircle className="w-3.5 h-3.5 text-slate-400" />
+                      <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">{chk.detail}</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">{slot.detail}</div>
                 </div>
               ))}
             </div>
           </div>
         </div>
       </main>
+    </div>
+  );
+}
+
+function RunningSlotCard({
+  slot,
+  isFocused,
+  onSelect,
+}: {
+  slot: SlotState;
+  isFocused: boolean;
+  onSelect: () => void;
+}) {
+  const isBuy = slot.direction === "BUY";
+  const pnlUsd = slot.pnl_usd ?? 0;
+  const pnlR = slot.pnl_r ?? 0;
+  const slDistUsd = slot.sl_usd ?? (slot.entry != null && slot.sl != null ? Math.abs(slot.entry - slot.sl) : null);
+
+  return (
+    <div
+      onClick={onSelect}
+      className={`rounded-xl border p-4 shadow-xs space-y-3 cursor-pointer transition ${
+        isBuy ? "bg-emerald-50 border-emerald-300" : "bg-rose-50 border-rose-300"
+      } ${isFocused ? "ring-2 ring-sky-500" : "hover:opacity-95"}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+          <Target className="w-3.5 h-3.5" />
+          {slot.id} • {isFocused ? "Di Chart" : "Klik fokus"}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+              isBuy ? "bg-[#089981] text-white" : "bg-[#f23645] text-white"
+            }`}
+          >
+            RUNNING {slot.direction}
+          </span>
+          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
+            Otomatis TP/Lock/SL
+          </span>
+        </div>
+      </div>
+
+      <div className="text-xs font-semibold text-slate-800">{slot.name}</div>
+
+      <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs space-y-1 font-mono">
+        <div className="flex justify-between">
+          <span className="font-sans text-slate-500">Floating P&amp;L</span>
+          <span className={`font-bold ${pnlUsd >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+            {pnlUsd >= 0 ? "+" : ""}
+            {pnlUsd.toFixed(2)}$ ({pnlR >= 0 ? "+" : ""}
+            {pnlR.toFixed(2)}R)
+          </span>
+        </div>
+        <div className="text-[11px] text-slate-600">
+          Risiko SL Awal: {slDistUsd !== null ? `${slDistUsd.toFixed(2)}$ (${(slDistUsd * 10).toFixed(0)} pip)` : "--"}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg p-2">
+          <div className="text-[10px] text-sky-600 font-semibold">ENTRY</div>
+          <div className="font-bold font-mono">{slot.entry?.toFixed(2) ?? "--"}</div>
+        </div>
+        <div className="bg-white border border-rose-200 rounded-lg p-2">
+          <div className="text-[10px] text-rose-600 font-semibold">
+            {slot.lock_active ? "SL AWAL (DIGANTI)" : "SL"}
+          </div>
+          <div
+            className={`font-bold font-mono ${
+              slot.lock_active ? "text-slate-400 line-through" : "text-rose-700"
+            }`}
+          >
+            {slot.sl?.toFixed(2) ?? "--"}
+          </div>
+        </div>
+        <div
+          className={`rounded-lg p-2 border ${
+            slot.lock_active ? "bg-emerald-100 border-emerald-400" : "bg-white border-amber-200"
+          }`}
+        >
+          <div
+            className={`text-[10px] font-semibold flex items-center gap-1 ${
+              slot.lock_active ? "text-emerald-800" : "text-amber-700"
+            }`}
+          >
+            <Lock className="w-3 h-3" />
+            {slot.lock_active ? "LOCKED ✓ (+0.15R)" : "LOCK +0.15R"}
+          </div>
+          <div
+            className={`font-bold font-mono ${
+              slot.lock_active ? "text-emerald-900" : "text-amber-800"
+            }`}
+          >
+            {slot.lock_active ? slot.lock_price?.toFixed(2) : `@${slot.lock_trigger?.toFixed(2)}`}
+          </div>
+          <div className="text-[10px] text-slate-600 font-sans">
+            {slot.lock_active ? "Risiko bebas!" : "Aktif saat +0.60R"}
+          </div>
+        </div>
+        <div className="bg-white border border-emerald-300 rounded-lg p-2">
+          <div className="text-[10px] text-emerald-700 font-semibold">
+            TP (1:{slot.risk_reward || 2.5})
+          </div>
+          <div className="font-bold font-mono text-emerald-800">{slot.tp?.toFixed(2) ?? "--"}</div>
+        </div>
+      </div>
+
+      {slot.entry_reason && (
+        <div className="text-[11px] text-slate-700 bg-sky-50/80 border border-sky-200 rounded p-2">
+          <span className="font-semibold text-sky-900">Alasan Entry:</span> {slot.entry_reason}
+        </div>
+      )}
+      {slot.invalidation && (
+        <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded p-2">
+          {slot.invalidation}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AbaSlotCard({
+  slot,
+  price,
+  baseHigh,
+  baseLow,
+  onSelect,
+}: {
+  slot: SlotState;
+  price: number | null;
+  baseHigh: number | null;
+  baseLow: number | null;
+  onSelect: () => void;
+}) {
+  const aba = slot.aba_aba;
+  if (!aba) return null;
+  const isBuyAba = aba.direction === "BUY";
+
+  let baseProgressPct: number | null = null;
+  let distToEntryUsd: number | null = null;
+  let distToCancelUsd: number | null = null;
+  if ((slot.id === "M1" || slot.id === "N1") && baseHigh !== null && baseLow !== null && price !== null) {
+    const span = Math.max(baseHigh - baseLow, 0.01);
+    distToEntryUsd = Math.max(0, isBuyAba ? baseHigh - price : price - baseLow);
+    distToCancelUsd = Math.max(0, isBuyAba ? price - baseLow : baseHigh - price);
+    const rawPct = isBuyAba ? ((price - baseLow) / span) * 100 : ((baseHigh - price) / span) * 100;
+    baseProgressPct = Math.max(0, Math.min(100, rawPct));
+  }
+
+  return (
+    <div
+      onClick={onSelect}
+      className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 shadow-xs space-y-2 text-xs cursor-pointer"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-bold uppercase tracking-wider text-amber-900 text-[11px] flex items-center gap-1.5">
+          <Target className="w-3.5 h-3.5" />
+          ABA-ABA • {slot.id}
+        </span>
+        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">
+          SIAP {aba.direction}
+        </span>
+      </div>
+
+      <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
+        <div className="font-bold text-slate-900">{aba.name}</div>
+        {aba.reason && (
+          <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5">
+            <span className="font-semibold">Alasan Rencana Entry:</span> {aba.reason}
+          </div>
+        )}
+        <div className="text-slate-700">
+          <span className="font-semibold">Area / Zona:</span> {aba.zone}
+        </div>
+        <div className="text-slate-700">
+          <span className="font-semibold">Syarat Entry:</span> {aba.trigger}
+        </div>
+        {baseProgressPct !== null && distToEntryUsd !== null && distToCancelUsd !== null && (
+          <div className="pt-1.5 space-y-1">
+            <div className="flex justify-between text-[10px] font-mono">
+              <span className="text-rose-600 font-semibold">Batal: {(distToCancelUsd * 10).toFixed(1)} pip</span>
+              <span className="text-emerald-700 font-semibold">Ke Entry: {(distToEntryUsd * 10).toFixed(1)} pip</span>
+            </div>
+            <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${isBuyAba ? "bg-[#089981]" : "bg-[#f23645]"}`}
+                style={{ width: `${baseProgressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-rose-50 border border-rose-200 rounded-lg p-2 flex items-start gap-2 text-rose-800 text-[11px]">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+        <span>
+          <strong>Syarat Batal:</strong> {aba.invalidation}
+        </span>
+      </div>
     </div>
   );
 }

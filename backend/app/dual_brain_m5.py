@@ -1,0 +1,611 @@
+"""
+Otak 2 — M5 Scalping/Fast Engine (100% standalone from M1/M3/M4):
+  N1: Base Break (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+  N2: Pola N Pullback (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+  N3: SNR H1/H4 Bounce (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+  N4: Sweep + MSS + Retest (M5, H1+M15 aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+
+Zero lookahead: every HTF bias & liquidity pool is shifted by 1 closed bar,
+and every H1/H4 pivot is confirmed causally after k bars.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .scalping_m5 import _atr14
+
+M5_SETUP_NAMES = {
+    "N1": "N1: Base Break (M5)",
+    "N2": "N2: Pola N Pullback (M5)",
+    "N3": "N3: SNR H1/H4 Bounce (M5)",
+    "N4": "N4: Sweep + MSS + Retest (M5)",
+}
+
+
+def _ema(s: pd.Series, span: int) -> pd.Series:
+    return s.ewm(span=span, adjust=False).mean()
+
+
+def _tf_bias_series(df: pd.DataFrame, col_name: str, require_close_vs_e50: bool = False) -> pd.DataFrame:
+    if df.empty:
+        return pd.DataFrame(columns=[col_name])
+    e20 = _ema(df["close"], 20)
+    e50 = _ema(df["close"], 50)
+    if require_close_vs_e50:
+        b = np.where((df["close"] > e50) & (e20 > e50), 1, np.where((df["close"] < e50) & (e20 < e50), -1, 0))
+    else:
+        b = np.where(e20 > e50, 1, np.where(e20 < e50, -1, 0))
+    return pd.DataFrame({col_name: b}, index=df.index).shift(1)
+
+
+def _get_pivots_causal(hi: np.ndarray, lo: np.ndarray, k: int = 3) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, float]]]:
+    n = len(hi)
+    ph: list[tuple[int, int, float]] = []
+    pl: list[tuple[int, int, float]] = []
+    for i in range(k, n - k):
+        wh = hi[i - k : i + k + 1]
+        wl = lo[i - k : i + k + 1]
+        if hi[i] == np.max(wh) and np.sum(wh == hi[i]) == 1:
+            ph.append((i + k, i, float(hi[i])))
+        if lo[i] == np.min(wl) and np.sum(wl == lo[i]) == 1:
+            pl.append((i + k, i, float(lo[i])))
+    return ph, pl
+
+
+def _build_htf_pivs(df_h1: pd.DataFrame, df_h4: pd.DataFrame) -> list[tuple[pd.Timestamp, int, float]]:
+    pivs: list[tuple[pd.Timestamp, int, float]] = []
+    for df_src, k, sh in ((df_h1, 3, 1), (df_h4, 3, 4)):
+        if df_src.empty:
+            continue
+        ph, pl = _get_pivots_causal(df_src["high"].values, df_src["low"].values, k)
+        for ci, _pi, p in ph:
+            pivs.append((df_src.index[ci] + pd.Timedelta(hours=sh), -1, p))
+        for ci, _pi, p in pl:
+            pivs.append((df_src.index[ci] + pd.Timedelta(hours=sh), 1, p))
+    pivs.sort(key=lambda x: x[0])
+    return pivs
+
+
+def _sim_lock(
+    hi: np.ndarray,
+    lo: np.ndarray,
+    cl: np.ndarray,
+    start_i: int,
+    d: int,
+    entry: float,
+    sl: float,
+    tp_rr: float,
+    cost_r: float,
+    lock_trig_r: float,
+    lock_val_r: float,
+    max_bars: int,
+) -> tuple[int, float, str, int] | None:
+    risk = d * (entry - sl)
+    if risk <= 0:
+        return None
+    tp = entry + d * tp_rr * risk
+    cur_sl = sl
+    locked = False
+    end_i = min(start_i + max_bars, len(hi))
+    for j in range(start_i, end_i):
+        if d == 1:
+            if lo[j] <= cur_sl:
+                r = (cur_sl - entry) / risk - cost_r
+                return (1 if r > 0 else 0, float(r), "WIN_LOCK" if (locked and r > 0) else "LOSS", j)
+            if hi[j] >= tp:
+                return (1, float(tp_rr - cost_r), "WIN_TP", j)
+            if (not locked) and hi[j] >= entry + lock_trig_r * risk:
+                cur_sl = entry + lock_val_r * risk
+                locked = True
+        else:
+            if hi[j] >= cur_sl:
+                r = (entry - cur_sl) / risk - cost_r
+                return (1 if r > 0 else 0, float(r), "WIN_LOCK" if (locked and r > 0) else "LOSS", j)
+            if lo[j] <= tp:
+                return (1, float(tp_rr - cost_r), "WIN_TP", j)
+            if (not locked) and lo[j] <= entry - lock_trig_r * risk:
+                cur_sl = entry - lock_val_r * risk
+                locked = True
+    pnl_r = (d * (cl[end_i - 1] - entry) / risk) - cost_r
+    return (1 if pnl_r > 0 else 0, float(pnl_r), "TIME_WIN" if pnl_r > 0 else "TIME_LOSS", end_i - 1)
+
+
+def backtest_m5_brain(
+    df_m5_raw: pd.DataFrame,
+    df_m15_raw: pd.DataFrame,
+    df_m30_raw: pd.DataFrame,
+    df_h1_raw: pd.DataFrame,
+    df_h4_raw: pd.DataFrame,
+    *,
+    slippage: float = 0.10,
+    max_spread: float = 0.30,
+    max_cost_r: float = 0.05,
+    tp_rr: float = 2.5,
+    lock_trig_r: float = 0.60,
+    lock_val_r: float = 0.15,
+    max_bars: int = 144,
+) -> list[dict[str, Any]]:
+    """Run independent 4-slot backtest for Otak 2 (N1/N2/N3/N4) over full history."""
+    if df_m5_raw.empty or df_m15_raw.empty or df_m30_raw.empty or df_h1_raw.empty or df_h4_raw.empty:
+        return []
+
+    htf_pivs = _build_htf_pivs(df_h1_raw, df_h4_raw)
+    d = df_m5_raw.copy()
+    d["atr"] = _atr14(d).clip(lower=0.2)
+    d["e20"] = _ema(d["close"], 20)
+    d["e50"] = _ema(d["close"], 50)
+    if "spread" not in d.columns:
+        d["spread"] = 0.16
+
+    for src, col, req_c in (
+        (df_h4_raw, "h4_b", False),
+        (df_h1_raw, "h1_b", False),
+        (df_h1_raw, "h1_strict", True),
+        (df_m30_raw, "m30_b", False),
+        (df_m15_raw, "m15_b", False),
+    ):
+        d = d.join(_tf_bias_series(src, col, req_c).reindex(d.index, method="ffill").fillna(0))
+
+    m15_sh = df_m15_raw["high"].rolling(12).max().shift(1)
+    m15_sl = df_m15_raw["low"].rolling(12).min().shift(1)
+    d["liq_h"] = m15_sh.reindex(d.index, method="ffill").bfill()
+    d["liq_l"] = m15_sl.reindex(d.index, method="ffill").bfill()
+
+    op, hi, lo, cl = d["open"].values, d["high"].values, d["low"].values, d["close"].values
+    atr, spr = d["atr"].values, d["spread"].values
+    e20, e50 = d["e20"].values, d["e50"].values
+    h4b, h1b, h1s = d["h4_b"].values, d["h1_b"].values, d["h1_strict"].values
+    m30b, m15b = d["m30_b"].values, d["m15_b"].values
+    liq_h, liq_l = d["liq_h"].values, d["liq_l"].values
+    idxs = d.index
+    n = len(d)
+
+    htf_ptr = 0
+    htf_s: list[tuple[pd.Timestamp, float]] = []
+    htf_r: list[tuple[pd.Timestamp, float]] = []
+    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
+    sweep_state: dict[str, Any] | None = None
+    retest_state: dict[str, Any] | None = None
+    trades: list[dict[str, Any]] = []
+
+    def try_emit(sid: str, i: int, d_dir: int, sl_p: float, reason: str, mb: int = max_bars) -> bool:
+        if i <= free_slot[sid]:
+            return False
+        ts = idxs[i]
+        sp = float(spr[i])
+        eb = float(op[i + 1])
+        entry = eb + d_dir * slippage
+        risk = d_dir * (entry - sl_p)
+        if risk <= 0:
+            return False
+        if sid in ("N1", "N2", "N3") and (risk > 5.0 * float(atr[i]) or risk < 2.0):
+            return False
+        cr = (sp + slippage) / risk
+        if cr > max_cost_r:
+            return False
+        res = _sim_lock(hi, lo, cl, i + 1, d_dir, entry, sl_p, tp_rr, cr, lock_trig_r, lock_val_r, mb)
+        if res is None:
+            return False
+        w, pnl_r, out_str, exit_i = res
+        trades.append(
+            {
+                "timestamp": int(ts.timestamp()),
+                "time_iso": ts.isoformat(),
+                "year": int(ts.year),
+                "setup": sid,
+                "setup_type": M5_SETUP_NAMES[sid],
+                "brain": "M5",
+                "direction": "BUY" if d_dir == 1 else "SELL",
+                "timeframe": "5m",
+                "entry": round(entry, 2),
+                "sl": round(sl_p, 2),
+                "tp1": round(entry + d_dir * lock_trig_r * risk, 2),
+                "tp2": round(entry + d_dir * tp_rr * risk, 2),
+                "outcome": out_str,
+                "win": w,
+                "pnl_r": round(pnl_r, 3),
+                "entry_reason": reason,
+            }
+        )
+        free_slot[sid] = exit_i
+        return True
+
+    for i in range(100, n - 4):
+        ts = idxs[i]
+        sp = float(spr[i])
+        a = float(atr[i])
+        while htf_ptr < len(htf_pivs) and htf_pivs[htf_ptr][0] <= ts:
+            pt, kd, lv = htf_pivs[htf_ptr]
+            if kd == 1:
+                htf_s.append((pt, lv))
+            else:
+                htf_r.append((pt, lv))
+            htf_ptr += 1
+        cut = ts - pd.Timedelta(days=14)
+        if len(htf_s) > 30:
+            htf_s = [x for x in htf_s if x[0] >= cut][-20:]
+        if len(htf_r) > 30:
+            htf_r = [x for x in htf_r if x[0] >= cut][-20:]
+
+        rng = max(hi[i] - lo[i], 1e-6)
+        br = abs(cl[i] - op[i]) / rng
+        hb, h1v, h1sv, m30v, m15v = int(h4b[i]), int(h1b[i]), int(h1s[i]), int(m30b[i]), int(m15b[i])
+
+        # --- N4: Sweep + MSS + Retest (H1 strict + M15 aligned) ---
+        if h1sv != 0 and h1sv == m15v and sp <= max_spread:
+            if h1sv == 1 and lo[i] < liq_l[i] and cl[i] > liq_l[i]:
+                sweep_state = {"d": 1, "ext": float(lo[i]), "mss": float(np.max(hi[i - 6 : i])), "exp": i + 10}
+            elif h1sv == -1 and hi[i] > liq_h[i] and cl[i] < liq_h[i]:
+                sweep_state = {"d": -1, "ext": float(hi[i]), "mss": float(np.min(lo[i - 6 : i])), "exp": i + 10}
+        if sweep_state is not None:
+            if i > sweep_state["exp"]:
+                sweep_state = None
+            else:
+                sd = sweep_state["d"]
+                if sd == 1 and lo[i] < sweep_state["ext"]:
+                    sweep_state["ext"] = float(lo[i])
+                elif sd == -1 and hi[i] > sweep_state["ext"]:
+                    sweep_state["ext"] = float(hi[i])
+                broke = (sd == 1 and cl[i] > sweep_state["mss"] and cl[i] > op[i]) or (
+                    sd == -1 and cl[i] < sweep_state["mss"] and cl[i] < op[i]
+                )
+                if broke and h1sv == sd:
+                    retest_state = {"d": sd, "ext": sweep_state["ext"], "zone": sweep_state["mss"], "exp": i + 12}
+                    sweep_state = None
+        if retest_state is not None:
+            if i > retest_state["exp"]:
+                retest_state = None
+            else:
+                rd = retest_state["d"]
+                if (rd == 1 and cl[i] < retest_state["ext"]) or (rd == -1 and cl[i] > retest_state["ext"]):
+                    retest_state = None
+                else:
+                    retested = (
+                        rd == 1 and lo[i] <= retest_state["zone"] + 0.25 * a and cl[i] > retest_state["zone"] and cl[i] > op[i]
+                    ) or (
+                        rd == -1 and hi[i] >= retest_state["zone"] - 0.25 * a and cl[i] < retest_state["zone"] and cl[i] < op[i]
+                    )
+                    if retested and sp <= max_spread and h1sv == rd:
+                        sl_p = (retest_state["ext"] - 0.15 * a - sp) if rd == 1 else (retest_state["ext"] + 0.15 * a + sp)
+                        try_emit(
+                            "N4",
+                            i,
+                            rd,
+                            sl_p,
+                            f"Sweep liquidity + MSS + retest {retest_state['zone']:.2f} searah H1/M15",
+                            mb=96,
+                        )
+                        retest_state = None
+
+        # --- N1, N2, N3 require 4-TF alignment (H4 + H1 + M30 + M15) ---
+        if sp > max_spread or hb == 0 or not (hb == h1v == m30v == m15v):
+            continue
+
+        # N1: Base Break (M5 8-bar)
+        if br >= 0.60 and 0.7 * a <= rng <= 2.4 * a:
+            bh = float(np.max(hi[i - 8 : i]))
+            bl = float(np.min(lo[i - 8 : i]))
+            if 0.8 * a <= (bh - bl) <= 3.2 * a:
+                if hb == 1 and cl[i] > bh and cl[i] > op[i] and e20[i] > e50[i]:
+                    try_emit("N1", i, 1, bl - 0.20 * a - sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF, body {br*100:.0f}%")
+                elif hb == -1 and cl[i] < bl and cl[i] < op[i] and e20[i] < e50[i]:
+                    try_emit("N1", i, -1, bh + 0.20 * a + sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF, body {br*100:.0f}%")
+
+        # N2: Pola N Pullback (M5)
+        if br >= 0.50 and rng >= 0.55 * a:
+            if hb == 1 and e20[i] > e50[i] and cl[i] > op[i] and any(lo[k] <= e20[k] + 0.15 * a for k in range(i - 4, i)) and cl[i] > np.max(hi[i - 3 : i]):
+                try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF")
+            elif hb == -1 and e20[i] < e50[i] and cl[i] < op[i] and any(hi[k] >= e20[k] - 0.15 * a for k in range(i - 4, i)) and cl[i] < np.min(lo[i - 3 : i]):
+                try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF")
+
+        # N3: SNR H1/H4 Bounce (M5)
+        if br >= 0.45:
+            tol = max(0.8 * a, 1.5)
+            if hb == 1:
+                for _, lv in reversed(htf_s[-15:]):
+                    if lv - tol <= lo[i] <= lv + tol and cl[i] > lv and cl[i] > op[i]:
+                        try_emit("N3", i, 1, min(lo[i], lv) - 0.35 * a - sp, f"Pantulan Support H1/H4 {lv:.2f} searah 4-TF")
+                        break
+            else:
+                for _, lv in reversed(htf_r[-15:]):
+                    if lv - tol <= hi[i] <= lv + tol and cl[i] < lv and cl[i] < op[i]:
+                        try_emit("N3", i, -1, max(hi[i], lv) + 0.35 * a + sp, f"Pantulan Resistance H1/H4 {lv:.2f} searah 4-TF")
+                        break
+
+    return trades
+
+
+def _last_closed_bias(df: pd.DataFrame, require_close_vs_e50: bool = False) -> int:
+    if df.empty or len(df) < 3:
+        return 0
+    e20 = _ema(df["close"], 20)
+    e50 = _ema(df["close"], 50)
+    c = float(df["close"].iloc[-2])
+    v20 = float(e20.iloc[-2])
+    v50 = float(e50.iloc[-2])
+    if require_close_vs_e50:
+        return 1 if (c > v50 and v20 > v50) else (-1 if (c < v50 and v20 < v50) else 0)
+    return 1 if v20 > v50 else (-1 if v20 < v50 else 0)
+
+
+def _lbl(b: int) -> str:
+    return "BULL" if b == 1 else ("BEAR" if b == -1 else "NETRAL")
+
+
+def evaluate_m5_brain_live(
+    df_m5_raw: pd.DataFrame,
+    df_m15_raw: pd.DataFrame,
+    df_m30_raw: pd.DataFrame,
+    df_h1_raw: pd.DataFrame,
+    df_h4_raw: pd.DataFrame,
+    *,
+    slippage: float = 0.10,
+    max_spread: float = 0.30,
+    max_cost_r: float = 0.05,
+    tp_rr: float = 2.5,
+) -> dict[str, Any]:
+    """Evaluate live triggers & ABA-ABA for all 4 Otak-2 M5 slots (N1, N2, N3, N4)."""
+    d5 = df_m5_raw.iloc[-180:].copy()
+    d5["atr"] = _atr14(d5).clip(lower=0.2)
+    d5["e20"] = _ema(d5["close"], 20)
+    d5["e50"] = _ema(d5["close"], 50)
+    r5 = d5.iloc[-2]  # last closed M5 candle
+    live = d5.iloc[-1]
+    ts = d5.index[-1]
+    price = float(live["close"])
+    sp = float(live.get("spread", 0.16))
+    a5 = float(r5["atr"])
+    rng5 = max(float(r5["high"]) - float(r5["low"]), 1e-6)
+    br5 = abs(float(r5["close"]) - float(r5["open"])) / rng5
+    e20_5, e50_5 = float(r5["e20"]), float(r5["e50"])
+
+    h4_b = _last_closed_bias(df_h4_raw.iloc[-120:], False)
+    h1_b = _last_closed_bias(df_h1_raw.iloc[-120:], False)
+    h1_s = _last_closed_bias(df_h1_raw.iloc[-120:], True)
+    m30_b = _last_closed_bias(df_m30_raw.iloc[-120:], False)
+    m15_b = _last_closed_bias(df_m15_raw.iloc[-120:], False)
+    four_tf_ok = h4_b != 0 and (h4_b == h1_b == m30_b == m15_b)
+    four_tf_txt = f"H4:{_lbl(h4_b)} H1:{_lbl(h1_b)} M30:{_lbl(m30_b)} M15:{_lbl(m15_b)}"
+
+    op5, hi5, lo5, cl5 = d5["open"].values, d5["high"].values, d5["low"].values, d5["close"].values
+    e20s = d5["e20"].values
+    i_last = len(d5) - 2
+
+    # Base M5 8-bar (prev for trigger, now for ABA-ABA)
+    bh_prev = float(np.max(hi5[i_last - 8 : i_last]))
+    bl_prev = float(np.min(lo5[i_last - 8 : i_last]))
+    bh_now = float(np.max(hi5[i_last - 7 : i_last + 1]))
+    bl_now = float(np.min(lo5[i_last - 7 : i_last + 1]))
+
+    # Causal H1/H4 SNR levels
+    htf_pivs = _build_htf_pivs(df_h1_raw.iloc[-180:], df_h4_raw.iloc[-120:])
+    htf_s = [lv for pt, kd, lv in htf_pivs if pt <= ts and kd == 1][-15:]
+    htf_r = [lv for pt, kd, lv in htf_pivs if pt <= ts and kd == -1][-15:]
+    near_sup = max([lv for lv in htf_s if lv <= price + 1.5], default=htf_s[-1] if htf_s else None)
+    near_res = min([lv for lv in htf_r if lv >= price - 1.5], default=htf_r[-1] if htf_r else None)
+
+    out: dict[str, dict[str, Any]] = {}
+
+    # --- N1: Base Break (M5) ---
+    n1_trig = None
+    n1_aba = None
+    n1_detail = ""
+    if not four_tf_ok:
+        n1_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n1_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        span_prev = bh_prev - bl_prev
+        if 0.8 * a5 <= span_prev <= 3.2 * a5 and br5 >= 0.60 and 0.7 * a5 <= rng5 <= 2.4 * a5:
+            if (d_dir == 1 and float(r5["close"]) > bh_prev and float(r5["close"]) > float(r5["open"]) and e20_5 > e50_5) or (
+                d_dir == -1 and float(r5["close"]) < bl_prev and float(r5["close"]) < float(r5["open"]) and e20_5 < e50_5
+            ):
+                sl_p = (bl_prev - 0.20 * a5 - sp) if d_dir == 1 else (bh_prev + 0.20 * a5 + sp)
+                risk = d_dir * (price - sl_p)
+                if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+                    n1_trig = {
+                        "setup": "N1", "dir": d_dir, "entry": price, "sl": sl_p,
+                        "tp2": price + d_dir * tp_rr * risk,
+                        "entry_reason": f"Break Base M5 {bl_prev:.2f}–{bh_prev:.2f} searah 4-TF {_lbl(d_dir)}, body {br5*100:.0f}%, biaya ≤5%.",
+                        "invalidation": f"SL di luar base {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                    }
+                    n1_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} break base M5 {bl_prev:.2f}–{bh_prev:.2f}"
+        if n1_trig is None:
+            span_now = bh_now - bl_now
+            trig_lvl = bh_now if d_dir == 1 else bl_now
+            inv_lvl = bl_now if d_dir == 1 else bh_now
+            if 0.8 * a5 <= span_now <= 3.2 * a5:
+                n1_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} M5 {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (4-TF {_lbl(d_dir)})"
+                n1_aba = {
+                    "setup": "N1", "name": M5_SETUP_NAMES["N1"],
+                    "direction": "BUY" if d_dir == 1 else "SELL",
+                    "zone": f"Base M5 {bl_now:.2f}–{bh_now:.2f}",
+                    "reason": f"Tren 4-TF seragam {_lbl(d_dir)}; menunggu breakout base M5 dengan biaya spread ≤ 5%.",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 60%, SL ≥ $2, Lock +0.60R→+0.15R, TP 1:2.5).",
+                    "invalidation": f"BATAL jika M5 close menembus keluar ({'<' if d_dir==1 else '>'} {inv_lvl:.2f}) atau 4-TF pecah.",
+                }
+            else:
+                n1_detail = f"Menunggu base M5 rapi ({span_now:.2f}$, ideal {0.8*a5:.2f}–{3.2*a5:.2f}$)"
+    out["N1"] = {"triggered": n1_trig, "aba": n1_aba, "detail": n1_detail}
+
+    # --- N2: Pola N Pullback (M5) ---
+    n2_trig = None
+    n2_aba = None
+    n2_detail = ""
+    if not four_tf_ok:
+        n2_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n2_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        ema_ok = (e20_5 > e50_5) if d_dir == 1 else (e20_5 < e50_5)
+        dipped = (
+            any(lo5[k] <= e20s[k] + 0.15 * a5 for k in range(i_last - 4, i_last))
+            if d_dir == 1
+            else any(hi5[k] >= e20s[k] - 0.15 * a5 for k in range(i_last - 4, i_last))
+        )
+        m_hi = float(np.max(hi5[i_last - 3 : i_last]))
+        m_lo = float(np.min(lo5[i_last - 3 : i_last]))
+        broke = (float(r5["close"]) > m_hi and float(r5["close"]) > float(r5["open"])) if d_dir == 1 else (
+            float(r5["close"]) < m_lo and float(r5["close"]) < float(r5["open"])
+        )
+        if ema_ok and dipped and broke and br5 >= 0.50 and rng5 >= 0.55 * a5:
+            sl_p = (float(np.min(lo5[i_last - 4 : i_last + 1])) - 0.30 * a5 - sp) if d_dir == 1 else (
+                float(np.max(hi5[i_last - 4 : i_last + 1])) + 0.30 * a5 + sp
+            )
+            risk = d_dir * (price - sl_p)
+            if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+                n2_trig = {
+                    "setup": "N2", "dir": d_dir, "entry": price, "sl": sl_p,
+                    "tp2": price + d_dir * tp_rr * risk,
+                    "entry_reason": f"Pola N pullback EMA20 & break 3-candle ({m_hi:.2f}/{m_lo:.2f}) searah 4-TF {_lbl(d_dir)}.",
+                    "invalidation": f"SL di luar swing pullback {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                }
+                n2_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} Pola N pullback M5"
+        if n2_trig is None:
+            trig_lvl = float(np.max(hi5[i_last - 2 : i_last + 1])) if d_dir == 1 else float(np.min(lo5[i_last - 2 : i_last + 1]))
+            if ema_ok:
+                n2_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} Pola N @ EMA20 {e20_5:.2f} → break {trig_lvl:.2f}"
+                n2_aba = {
+                    "setup": "N2", "name": M5_SETUP_NAMES["N2"],
+                    "direction": "BUY" if d_dir == 1 else "SELL",
+                    "zone": f"EMA20 M5 ~{e20_5:.2f} → break {trig_lvl:.2f}",
+                    "reason": f"Tren 4-TF {_lbl(d_dir)} aktif; menunggu pullback tipis ke EMA20 lalu lanjut (Pola N).",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} setelah menyentuh EMA20 (body ≥ 50%, biaya ≤ 5%).",
+                    "invalidation": "BATAL jika EMA20/50 M5 berbalik silang atau 4-TF pecah.",
+                }
+            else:
+                n2_detail = f"EMA20/50 M5 belum searah 4-TF {_lbl(d_dir)}"
+    out["N2"] = {"triggered": n2_trig, "aba": n2_aba, "detail": n2_detail}
+
+    # --- N3: SNR H1/H4 Bounce (M5) ---
+    n3_trig = None
+    n3_aba = None
+    n3_detail = ""
+    if not four_tf_ok:
+        n3_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n3_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        tol = max(0.8 * a5, 1.5)
+        lvls = htf_s if d_dir == 1 else htf_r
+        hit_lv = None
+        if br5 >= 0.45:
+            for lv in reversed(lvls):
+                if (d_dir == 1 and lv - tol <= float(r5["low"]) <= lv + tol and float(r5["close"]) > lv and float(r5["close"]) > float(r5["open"])) or (
+                    d_dir == -1 and lv - tol <= float(r5["high"]) <= lv + tol and float(r5["close"]) < lv and float(r5["close"]) < float(r5["open"])
+                ):
+                    hit_lv = lv
+                    break
+        if hit_lv is not None:
+            sl_p = (min(float(r5["low"]), hit_lv) - 0.35 * a5 - sp) if d_dir == 1 else (max(float(r5["high"]), hit_lv) + 0.35 * a5 + sp)
+            risk = d_dir * (price - sl_p)
+            if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+                n3_trig = {
+                    "setup": "N3", "dir": d_dir, "entry": price, "sl": sl_p,
+                    "tp2": price + d_dir * tp_rr * risk,
+                    "entry_reason": f"Pantulan {'Support' if d_dir==1 else 'Resistance'} H1/H4 {hit_lv:.2f} di M5 searah 4-TF {_lbl(d_dir)}.",
+                    "invalidation": f"SL di luar zona SNR {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                }
+                n3_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} SNR {hit_lv:.2f} (4-TF)"
+        if n3_trig is None:
+            tl = near_sup if d_dir == 1 else near_res
+            tl_txt = f"{tl:.2f}" if tl is not None else "--"
+            n3_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} SNR H1/H4 @{tl_txt} (4-TF {_lbl(d_dir)})"
+            if tl is not None:
+                n3_aba = {
+                    "setup": "N3", "name": M5_SETUP_NAMES["N3"],
+                    "direction": "BUY" if d_dir == 1 else "SELL",
+                    "zone": f"{'Support' if d_dir==1 else 'Resistance'} H1/H4 {tl_txt} (±${tol:.2f})",
+                    "reason": f"Harga mengarah ke SNR H1/H4 searah tren 4-TF {_lbl(d_dir)}.",
+                    "trigger": f"Entry saat M5 menyentuh zona & close memantul {'BUY' if d_dir==1 else 'SELL'} (body ≥ 45%, biaya ≤ 5%).",
+                    "invalidation": f"BATAL jika M5 close tembus zona atau tren 4-TF berubah.",
+                }
+    out["N3"] = {"triggered": n3_trig, "aba": n3_aba, "detail": n3_detail}
+
+    # --- N4: Sweep + MSS + Retest (M5, H1 strict + M15 aligned) ---
+    n4_trig = None
+    n4_aba = None
+    n4_detail = ""
+    if h1_s == 0 or h1_s != m15_b:
+        n4_detail = f"Menunggu H1 strict & M15 searah (H1:{_lbl(h1_s)} M15:{_lbl(m15_b)})"
+    elif sp > max_spread:
+        n4_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h1_s
+        liq_h = float(df_m15_raw["high"].iloc[-13:-1].max())
+        liq_l = float(df_m15_raw["low"].iloc[-13:-1].min())
+        # Scan recent 22 closed M5 bars for Sweep -> MSS -> Retest state machine
+        sw_st: dict[str, Any] | None = None
+        rt_st: dict[str, Any] | None = None
+        start_scan = max(12, i_last - 22)
+        for k in range(start_scan, i_last + 1):
+            if d_dir == 1 and lo5[k] < liq_l and cl5[k] > liq_l:
+                sw_st = {"ext": float(lo5[k]), "mss": float(np.max(hi5[k - 6 : k])), "exp": k + 10}
+            elif d_dir == -1 and hi5[k] > liq_h and cl5[k] < liq_h:
+                sw_st = {"ext": float(hi5[k]), "mss": float(np.min(lo5[k - 6 : k])), "exp": k + 10}
+            if sw_st is not None:
+                if k > sw_st["exp"]:
+                    sw_st = None
+                else:
+                    if d_dir == 1 and lo5[k] < sw_st["ext"]:
+                        sw_st["ext"] = float(lo5[k])
+                    elif d_dir == -1 and hi5[k] > sw_st["ext"]:
+                        sw_st["ext"] = float(hi5[k])
+                    broke = (d_dir == 1 and cl5[k] > sw_st["mss"] and cl5[k] > op5[k]) or (
+                        d_dir == -1 and cl5[k] < sw_st["mss"] and cl5[k] < op5[k]
+                    )
+                    if broke:
+                        rt_st = {"ext": sw_st["ext"], "zone": sw_st["mss"], "exp": k + 12}
+                        sw_st = None
+            if rt_st is not None:
+                if k > rt_st["exp"]:
+                    rt_st = None
+                elif (d_dir == 1 and cl5[k] < rt_st["ext"]) or (d_dir == -1 and cl5[k] > rt_st["ext"]):
+                    rt_st = None
+                elif k == i_last:
+                    retested = (
+                        d_dir == 1 and lo5[k] <= rt_st["zone"] + 0.25 * a5 and cl5[k] > rt_st["zone"] and cl5[k] > op5[k]
+                    ) or (
+                        d_dir == -1 and hi5[k] >= rt_st["zone"] - 0.25 * a5 and cl5[k] < rt_st["zone"] and cl5[k] < op5[k]
+                    )
+                    if retested:
+                        sl_p = (rt_st["ext"] - 0.15 * a5 - sp) if d_dir == 1 else (rt_st["ext"] + 0.15 * a5 + sp)
+                        risk = d_dir * (price - sl_p)
+                        if risk > 0 and (sp + slippage) / risk <= max_cost_r:
+                            n4_trig = {
+                                "setup": "N4", "dir": d_dir, "entry": price, "sl": sl_p,
+                                "tp2": price + d_dir * tp_rr * risk,
+                                "entry_reason": f"Sweep {'PDL/Swing' if d_dir==1 else 'PDH/Swing'} + MSS + retest {rt_st['zone']:.2f} searah H1/M15.",
+                                "invalidation": f"SL di luar ekor sweep {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                            }
+                            n4_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} Sweep+MSS retest {rt_st['zone']:.2f}"
+        if n4_trig is None:
+            liq_ref = liq_l if d_dir == 1 else liq_h
+            if rt_st is not None:
+                n4_detail = f"ABA-ABA Retest MSS {rt_st['zone']:.2f} ({'BUY' if d_dir==1 else 'SELL'}, batal tembus {rt_st['ext']:.2f})"
+                n4_aba = {
+                    "setup": "N4", "name": M5_SETUP_NAMES["N4"],
+                    "direction": "BUY" if d_dir == 1 else "SELL",
+                    "zone": f"Retest MSS {rt_st['zone']:.2f} (ekor sweep {rt_st['ext']:.2f})",
+                    "reason": "Liquidity sweep & MSS sudah terbentuk searah H1/M15; menunggu retest & candle konfirmasi.",
+                    "trigger": f"Entry saat M5 retest {rt_st['zone']:.2f} & close {'BUY' if d_dir==1 else 'SELL'} (biaya ≤ 5%).",
+                    "invalidation": f"BATAL jika M5 close menembus ekor sweep {rt_st['ext']:.2f}.",
+                }
+            else:
+                n4_detail = f"Menunggu sweep {'Low' if d_dir==1 else 'High'} M15 {liq_ref:.2f} (H1/M15 {_lbl(d_dir)})"
+    out["N4"] = {"triggered": n4_trig, "aba": n4_aba, "detail": n4_detail}
+
+    return {
+        "slots": out,
+        "four_tf_label": four_tf_txt,
+        "base_m5_high": round(bh_now, 2),
+        "base_m5_low": round(bl_now, 2),
+        "m5_ema20": round(e20_5, 2),
+        "h1_bias_strict": _lbl(h1_s),
+    }

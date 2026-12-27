@@ -1,10 +1,17 @@
 """
-Dual-Edge XAUUSDm Engine (v6.1):
-  1. M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, cost_r <= 5%, R:R 1:1.2)
-  2. M3: FVG Pullback (M15, gap >= 0.70 ATR, searah MS, SL <= 2.4 ATR,
-     cost_r <= 11%, Sel-Jum 00:00-17:00 UTC / 07:00-00:00 WIB, R:R 1:1.2)
+Dual-Brain XAUUSDm Engine (v7.0):
+  Otak 1 — M15 (M1, M3, M4) [entry logic unchanged]:
+    - M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, cost_r <= 5%)
+    - M3: FVG Pullback (M15, gap >= 0.70 ATR, MS aligned, Sel-Jum 00-17 UTC)
+    - M4: SNR Bounce H4 (dalam pengembangan, 24 jam, SL $12, maks jarak $5.50)
+  Otak 2 — M5 (N1, N2, N3, N4) [standalone in dual_brain_m5.py]:
+    - N1: Base Break (M5, 4-TF aligned, cost_r <= 5%)
+    - N2: Pola N Pullback (M5, 4-TF aligned, cost_r <= 5%)
+    - N3: SNR H1/H4 Bounce (M5, 4-TF aligned, cost_r <= 5%)
+    - N4: Sweep + MSS + Retest (M5, H1 strict + M15 aligned, cost_r <= 5%)
 
-Dilengkapi ABA-ABA (pre-alert sebelum harga masuk zona) + Syarat Batal (invalidation).
+Semua 7 slot berjalan INDEPENDEN (1 running tidak memblokir metode lain)
+dengan manajemen exit seragam: TP 1:2.5 + Profit-Lock +0.60R -> +0.15R.
 """
 from __future__ import annotations
 
@@ -17,15 +24,36 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .dual_brain_m5 import M5_SETUP_NAMES, backtest_m5_brain, evaluate_m5_brain_live
 from .scalping_m5 import _atr14, compute_h4_bias_series
 from .strategy import MethodCheck, TradeSignal
 
 LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_trades.json"
 
+M15_SETUP_IDS = ("M1", "M3", "M4")
+M5_SETUP_IDS = ("N1", "N2", "N3", "N4")
+ALL_SETUP_IDS = M15_SETUP_IDS + M5_SETUP_IDS
+
 SETUP_NAMES = {
     "M1": "M1: Momentum Break Base (M15)",
     "M3": "M3: FVG Pullback (M15)",
     "M4": "M4: SNR Bounce H4 (dalam pengembangan)",
+    **M5_SETUP_NAMES,
+}
+
+SETUP_BRAIN = {
+    "M1": "M15",
+    "M3": "M15",
+    "M4": "M15",
+    "N1": "M5",
+    "N2": "M5",
+    "N3": "M5",
+    "N4": "M5",
+}
+
+BRAIN_LABELS = {
+    "M15": "Otak 1: M15 (M1/M3/M4)",
+    "M5": "Otak 2: M5 (N1–N4)",
 }
 
 
@@ -83,7 +111,7 @@ def get_live_trades_stats() -> dict[str, Any]:
         max_dd = max(max_dd, peak - eq)
 
     by_setup = []
-    for sid in ("M1", "M3", "M4"):
+    for sid in ALL_SETUP_IDS:
         sub = [t for t in trades if t["setup"] == sid]
         if not sub:
             continue
@@ -92,8 +120,30 @@ def get_live_trades_stats() -> dict[str, Any]:
             {
                 "setup": sid,
                 "name": SETUP_NAMES.get(sid, sid),
+                "brain": SETUP_BRAIN.get(sid, "M15"),
                 "trades": len(sub),
                 "wr": round(sum(int(t["win"]) for t in sub) / len(sub) * 100.0, 1),
+                "net_r": round(float(srs.sum()), 2),
+                "exp_r": round(float(srs.mean()), 3),
+            }
+        )
+
+    by_brain = []
+    for bid in ("M15", "M5"):
+        sub = [t for t in trades if (t.get("brain") or SETUP_BRAIN.get(t["setup"], "M15")) == bid]
+        if not sub:
+            continue
+        srs = np.array([float(t["pnl_r"]) for t in sub], dtype=float)
+        gp_b = float(srs[srs > 0].sum())
+        gl_b = float(abs(srs[srs < 0].sum()))
+        by_brain.append(
+            {
+                "brain": bid,
+                "name": BRAIN_LABELS[bid],
+                "trades": len(sub),
+                "trades_per_day": round(len(sub), 2),
+                "wr": round(sum(int(t["win"]) for t in sub) / len(sub) * 100.0, 1),
+                "pf": round(gp_b / gl_b, 2) if gl_b > 0 else (99.0 if gp_b > 0 else 0.0),
                 "net_r": round(float(srs.sum()), 2),
                 "exp_r": round(float(srs.mean()), 3),
             }
@@ -110,6 +160,7 @@ def get_live_trades_stats() -> dict[str, Any]:
         "max_drawdown_r": round(max_dd, 2),
         "trades_per_day": round(n, 2),
         "by_setup": by_setup,
+        "by_brain": by_brain,
         "by_year": [],
         # Tampilkan 50 trade terbaru saja; statistik WR/total/NetR dihitung dari SEMUA data
         "trades": list(reversed(trades[-50:])),
@@ -128,24 +179,32 @@ class TripleConfig:
     m3_max_risk_atr: float = 2.4
     m3_max_cost_r: float = 0.11
     m3_min_gap_atr: float = 0.70
-    m3_rr: float = 1.2
+    m3_rr: float = 2.5
     m3_max_age_bars: int = 24
     max_spread: float = 0.25
     slippage: float = 0.10
     # M1 params
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.65
-    m1_rr: float = 1.2
+    m1_rr: float = 2.5
     # M4 (SNR Bounce searah H4 dalam pengembangan) params
     m4_enabled: bool = True
     m4_require_h4: bool = True
     m4_tol: float = 1.50
     m4_max_entry_dist: float = 5.50
     m4_sl_usd: float = 12.00
-    m4_rr: float = 1.0
-    m4_max_bars: int = 48
+    m4_rr: float = 2.5
+    m4_max_bars: int = 64
     ms_fractal_k: int = 4
-    time_stop_m15: int = 24
+    time_stop_m15: int = 48
+    # Shared Profit-Lock exit management across all 7 slots
+    lock_trig_r: float = 0.60
+    lock_val_r: float = 0.15
+    # Otak 2 (M5) params
+    m5_max_spread: float = 0.30
+    m5_max_cost_r: float = 0.05
+    m5_rr: float = 2.5
+    m5_max_bars: int = 144
 
 
 TRIPLE_CFG = TripleConfig()
@@ -226,20 +285,39 @@ def _sim_fixed_rr(
     rr: float,
     cost_r: float,
     time_stop: int,
+    lock_trig_r: float = 0.60,
+    lock_val_r: float = 0.15,
 ) -> tuple[int, float, str, int]:
-    risk = abs(entry - sl)
+    """Conservative intrabar simulation: check SL/lock BEFORE TP BEFORE activating lock."""
+    risk = d * (entry - sl)
     if risk <= 1e-6:
         return 0, 0.0, "INVALID", idx
     tp = entry + d * rr * risk
+    cur_sl = sl
+    locked = False
     end = min(len(hi), idx + 1 + time_stop)
     for j in range(idx + 1, end):
-        if (lo[j] <= sl) if d == 1 else (hi[j] >= sl):
-            return 0, -1.0 - cost_r, "LOSS", j
-        if (hi[j] >= tp) if d == 1 else (lo[j] <= tp):
-            return 1, rr - cost_r, "WIN_TP", j
+        if d == 1:
+            if lo[j] <= cur_sl:
+                r = (cur_sl - entry) / risk - cost_r
+                return (1 if r > 0 else 0), float(r), ("WIN_LOCK" if (locked and r > 0) else "LOSS"), j
+            if hi[j] >= tp:
+                return 1, float(rr - cost_r), "WIN_TP", j
+            if (not locked) and lock_trig_r > 0 and hi[j] >= entry + lock_trig_r * risk:
+                cur_sl = entry + lock_val_r * risk
+                locked = True
+        else:
+            if hi[j] >= cur_sl:
+                r = (entry - cur_sl) / risk - cost_r
+                return (1 if r > 0 else 0), float(r), ("WIN_LOCK" if (locked and r > 0) else "LOSS"), j
+            if lo[j] <= tp:
+                return 1, float(rr - cost_r), "WIN_TP", j
+            if (not locked) and lock_trig_r > 0 and lo[j] <= entry - lock_trig_r * risk:
+                cur_sl = entry - lock_val_r * risk
+                locked = True
     last = min(max(idx + 1, end - 1), len(cl) - 1)
-    rem = d * (float(cl[last]) - entry) / risk
-    return (1 if rem > 0 else 0), rem - cost_r, "TIMEOUT", last
+    rem = d * (float(cl[last]) - entry) / risk - cost_r
+    return (1 if rem > 0 else 0), float(rem), ("TIME_WIN" if rem > 0 else "TIME_LOSS"), last
 
 
 def backtest_triple_edge(
@@ -248,6 +326,7 @@ def backtest_triple_edge(
     df_h1_raw: pd.DataFrame,
     df_h4_raw: pd.DataFrame,
     cfg: TripleConfig = TRIPLE_CFG,
+    df_m30_raw: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     df15 = _attach_h4_bias(df_m15_raw, df_h4_raw, 15)
     all_trades: list[dict[str, Any]] = []
@@ -311,7 +390,7 @@ def backtest_triple_edge(
         br = abs(cl[i] - op[i]) / rng
         eb = float(op[i + 1])
 
-        # M1: Momentum Break Base (24 jam, H4_ALIGNED, cost_r <= 5%, R:R 1:1.2)
+        # M1: Momentum Break Base (24 jam, H4_ALIGNED, cost_r <= 5%, TP 1:2.5 + Lock +0.60R->+0.15R)
         if cfg.m1_hour_start <= hr < cfg.m1_hour_end and i > busy_m1:
             bh = float(np.max(hi[i - cfg.m1_base_bars : i]))
             bl = float(np.min(lo[i - cfg.m1_base_bars : i]))
@@ -325,7 +404,10 @@ def backtest_triple_edge(
                     risk = d * (entry - sl)
                     cr = (sp + cfg.slippage) / risk if risk > 0 else 9.9
                     if 0.5 * a <= risk <= 3.5 * a and cr <= cfg.m1_max_cost_r:
-                        w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d, entry, sl, cfg.m1_rr, cr, cfg.time_stop_m15)
+                        w, pnl_r, out_str, exit_i = _sim_fixed_rr(
+                            hi, lo, cl, i + 1, d, entry, sl, cfg.m1_rr, cr, cfg.time_stop_m15,
+                            lock_trig_r=cfg.lock_trig_r, lock_val_r=cfg.lock_val_r,
+                        )
                         all_trades.append(
                             {
                                 "timestamp": int(ts.timestamp()),
@@ -333,11 +415,12 @@ def backtest_triple_edge(
                                 "year": int(ts.year),
                                 "setup": "M1",
                                 "setup_type": SETUP_NAMES["M1"],
+                                "brain": "M15",
                                 "direction": "BUY" if d == 1 else "SELL",
                                 "timeframe": "15m",
                                 "entry": round(entry, 2),
                                 "sl": round(sl, 2),
-                                "tp1": round(entry + d * risk, 2),
+                                "tp1": round(entry + d * cfg.lock_trig_r * risk, 2),
                                 "tp2": round(entry + d * cfg.m1_rr * risk, 2),
                                 "outcome": out_str,
                                 "win": w,
@@ -345,9 +428,9 @@ def backtest_triple_edge(
                                 "entry_reason": f"Break Base M15 {bl:.2f}–{bh:.2f} searah H4, body {br*100:.0f}% (≥65%), biaya ≤5%",
                             }
                         )
-                        busy_m1 = i + 4
+                        busy_m1 = exit_i
 
-        # M3: FVG Pullback (Sel-Jum 00-17 UTC, gap >= 0.70 ATR, MS aligned, SL <= 2.4 ATR, cost_r <= 11%)
+        # M3: FVG Pullback (Sel-Jum 00-17 UTC, gap >= 0.70 ATR, MS aligned, SL <= 2.4 ATR, cost_r <= 11%, TP 1:2.5 + Lock)
         kept = []
         trig = False
         for d, top, bot, cidx in active_fvgs:
@@ -374,7 +457,10 @@ def backtest_triple_edge(
                 risk = d * (entry - sl)
                 cr = (sp + cfg.slippage) / risk if risk > 0 else 9.9
                 if 0.5 * a <= risk <= cfg.m3_max_risk_atr * a and cr <= cfg.m3_max_cost_r:
-                    w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d, entry, sl, cfg.m3_rr, cr, cfg.time_stop_m15)
+                    w, pnl_r, out_str, exit_i = _sim_fixed_rr(
+                        hi, lo, cl, i + 1, d, entry, sl, cfg.m3_rr, cr, cfg.time_stop_m15,
+                        lock_trig_r=cfg.lock_trig_r, lock_val_r=cfg.lock_val_r,
+                    )
                     all_trades.append(
                         {
                             "timestamp": int(ts.timestamp()),
@@ -382,11 +468,12 @@ def backtest_triple_edge(
                             "year": int(ts.year),
                             "setup": "M3",
                             "setup_type": SETUP_NAMES["M3"],
+                            "brain": "M15",
                             "direction": "BUY" if d == 1 else "SELL",
                             "timeframe": "15m",
                             "entry": round(entry, 2),
                             "sl": round(sl, 2),
-                            "tp1": round(entry + d * risk, 2),
+                            "tp1": round(entry + d * cfg.lock_trig_r * risk, 2),
                             "tp2": round(entry + d * cfg.m3_rr * risk, 2),
                             "outcome": out_str,
                             "win": w,
@@ -394,13 +481,13 @@ def backtest_triple_edge(
                             "entry_reason": f"Pullback FVG {bot:.2f}–{top:.2f} searah MS & tidak lawan H4",
                         }
                     )
-                    busy_m3 = i + 4
+                    busy_m3 = exit_i
                     trig = True
                     continue
             kept.append((d, top, bot, cidx))
         active_fvgs = kept
 
-        # M4: SNR Bounce 2-Arah (dalam pengembangan, 24 jam, SL=TP=$8, maks jarak $5.50 dari zona)
+        # M4: SNR Bounce searah H4 (dalam pengembangan, 24 jam, SL $12, maks jarak $5.50, TP 1:2.5 + Lock)
         if cfg.m4_enabled and i > busy_m4:
             d4 = 0
             hit_lvl4 = 0.0
@@ -421,7 +508,10 @@ def backtest_triple_edge(
                 if dist_lvl <= cfg.m4_max_entry_dist:
                     sl = entry - d4 * cfg.m4_sl_usd
                     cr = (sp + cfg.slippage) / cfg.m4_sl_usd
-                    w, pnl_r, out_str, _ = _sim_fixed_rr(hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, cfg.m4_max_bars)
+                    w, pnl_r, out_str, exit_i = _sim_fixed_rr(
+                        hi, lo, cl, i + 1, d4, entry, sl, cfg.m4_rr, cr, cfg.m4_max_bars,
+                        lock_trig_r=cfg.lock_trig_r, lock_val_r=cfg.lock_val_r,
+                    )
                     all_trades.append(
                         {
                             "timestamp": int(ts.timestamp()),
@@ -429,11 +519,12 @@ def backtest_triple_edge(
                             "year": int(ts.year),
                             "setup": "M4",
                             "setup_type": SETUP_NAMES["M4"],
+                            "brain": "M15",
                             "direction": "BUY" if d4 == 1 else "SELL",
                             "timeframe": "15m",
                             "entry": round(entry, 2),
                             "sl": round(sl, 2),
-                            "tp1": round(entry + d4 * cfg.m4_sl_usd, 2),
+                            "tp1": round(entry + d4 * cfg.lock_trig_r * cfg.m4_sl_usd, 2),
                             "tp2": round(entry + d4 * cfg.m4_rr * cfg.m4_sl_usd, 2),
                             "outcome": out_str,
                             "win": w,
@@ -441,7 +532,25 @@ def backtest_triple_edge(
                             "entry_reason": f"Pantulan {'Support' if d4==1 else 'Resistance'} {hit_lvl4:.2f} searah H4 (jarak ${dist_lvl:.2f})",
                         }
                     )
-                    busy_m4 = i + 4
+                    busy_m4 = exit_i
+
+    # Otak 2 — M5 (N1, N2, N3, N4) standalone backtest
+    if df_m30_raw is not None and not df_m30_raw.empty and not df_m5_raw.empty:
+        m5_trades = backtest_m5_brain(
+            df_m5_raw,
+            df_m15_raw,
+            df_m30_raw,
+            df_h1_raw,
+            df_h4_raw,
+            slippage=cfg.slippage,
+            max_spread=cfg.m5_max_spread,
+            max_cost_r=cfg.m5_max_cost_r,
+            tp_rr=cfg.m5_rr,
+            lock_trig_r=cfg.lock_trig_r,
+            lock_val_r=cfg.lock_val_r,
+            max_bars=cfg.m5_max_bars,
+        )
+        all_trades.extend(m5_trades)
 
     all_trades.sort(key=lambda t: t["timestamp"])
     total_days = max((df15.index[-1] - df15.index[0]).days * 5.0 / 7.0, 1.0)
@@ -453,7 +562,7 @@ def backtest_triple_edge(
                 "total_trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0,
                 "profit_factor": 0.0, "net_r": 0.0, "expectancy_r": 0.0,
                 "max_drawdown_r": 0.0, "trades_per_day": 0.0,
-                "by_setup": [], "by_year": [], "trades": [],
+                "by_setup": [], "by_brain": [], "by_year": [], "trades": [],
             }
         rs = np.array([t["pnl_r"] for t in tr_list], dtype=float)
         wins = sum(t["win"] for t in tr_list)
@@ -466,7 +575,7 @@ def backtest_triple_edge(
             max_dd = max(max_dd, peak - eq)
 
         by_setup = []
-        for sid in ("M1", "M3", "M4"):
+        for sid in ALL_SETUP_IDS:
             sub = [t for t in tr_list if t["setup"] == sid]
             if not sub:
                 continue
@@ -475,8 +584,30 @@ def backtest_triple_edge(
                 {
                     "setup": sid,
                     "name": SETUP_NAMES[sid],
+                    "brain": SETUP_BRAIN[sid],
                     "trades": len(sub),
                     "wr": round(sum(t["win"] for t in sub) / len(sub) * 100.0, 1),
+                    "net_r": round(float(srs.sum()), 2),
+                    "exp_r": round(float(srs.mean()), 3),
+                }
+            )
+
+        by_brain = []
+        for bid in ("M15", "M5"):
+            sub = [t for t in tr_list if t.get("brain", SETUP_BRAIN.get(t["setup"], "M15")) == bid]
+            if not sub:
+                continue
+            srs = np.array([t["pnl_r"] for t in sub], dtype=float)
+            gp_b = float(srs[srs > 0].sum())
+            gl_b = float(abs(srs[srs < 0].sum()))
+            by_brain.append(
+                {
+                    "brain": bid,
+                    "name": BRAIN_LABELS[bid],
+                    "trades": len(sub),
+                    "trades_per_day": round(len(sub) / max(days, 1.0), 2),
+                    "wr": round(sum(t["win"] for t in sub) / len(sub) * 100.0, 1),
+                    "pf": round(gp_b / gl_b, 2) if gl_b > 0 else 99.0,
                     "net_r": round(float(srs.sum()), 2),
                     "exp_r": round(float(srs.mean()), 3),
                 }
@@ -506,6 +637,7 @@ def backtest_triple_edge(
             "max_drawdown_r": round(max_dd, 2),
             "trades_per_day": round(n / max(days, 1.0), 2),
             "by_setup": by_setup,
+            "by_brain": by_brain,
             "by_year": by_year,
             "trades": list(reversed(tr_list[-50:])),
         }
@@ -515,24 +647,193 @@ def backtest_triple_edge(
     test_stats = _stats(all_trades[k_split:], max(total_days * 0.20, 1.0))
 
     return {
-        "engine": "6.1-dual-edge",
+        "engine": "7.0-dual-brain",
         "date_range": f"{df15.index[0].strftime('%Y-%m-%d')} s/d {df15.index[-1].strftime('%Y-%m-%d')}",
-        "bars": {"m5": len(df_m5_raw), "m15": len(df15), "h1": len(df_h1_raw), "h4": len(df_h4_raw)},
+        "bars": {
+            "m5": len(df_m5_raw),
+            "m15": len(df15),
+            "m30": len(df_m30_raw) if df_m30_raw is not None else 0,
+            "h1": len(df_h1_raw),
+            "h4": len(df_h4_raw),
+        },
         "full": full_stats,
         "test_20": test_stats,
     }
 
 
 class LiveTripleTracker:
-    """Pelacak sinyal live Dual-Edge v6.1 dengan 4 filter tambahan & ABA-ABA."""
+    """Pelacak sinyal live Dual-Brain v7.0: 7 slot independen (M1/M3/M4 + N1/N2/N3/N4) dengan TP 1:2.5 & Profit-Lock."""
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
-        self._running: dict[str, Any] | None = None
-        self._last_msg: str | None = None
+        self._slots: dict[str, dict[str, Any] | None] = {sid: None for sid in ALL_SETUP_IDS}
+        self._last_msgs: dict[str, str] = {}
 
     def reset_running(self) -> None:
-        self._running = None
+        self._slots = {sid: None for sid in ALL_SETUP_IDS}
+
+    def _open_slot(self, sid: str, trig: dict[str, Any], rr: float, tf: str) -> None:
+        d = int(trig["dir"])
+        entry = float(trig["entry"])
+        sl = float(trig["sl"])
+        risk = max(d * (entry - sl), 1e-6)
+        self._slots[sid] = {
+            "setup": sid,
+            "brain": SETUP_BRAIN[sid],
+            "timeframe": tf,
+            "dir": d,
+            "entry": entry,
+            "sl": sl,
+            "cur_sl": sl,
+            "risk": risk,
+            "lock_trig_r": self.cfg.lock_trig_r,
+            "lock_val_r": self.cfg.lock_val_r,
+            "lock_trigger": entry + d * self.cfg.lock_trig_r * risk,
+            "lock_price": entry + d * self.cfg.lock_val_r * risk,
+            "lock_active": False,
+            "tp2": float(trig.get("tp2", entry + d * rr * risk)),
+            "rr": rr,
+            "entry_time_iso": datetime.now(timezone.utc).isoformat(),
+            "invalidation": trig.get("invalidation", ""),
+            "entry_reason": trig.get("entry_reason", ""),
+        }
+
+    def _update_running_slot(self, sid: str, price: float, ts_year: int, iso: str) -> None:
+        r = self._slots[sid]
+        if r is None:
+            return
+        d = int(r["dir"])
+        if abs(price - r["entry"]) > 80.0:
+            return
+        closed_outcome: str | None = None
+        if (d == 1 and price <= r["cur_sl"]) or (d == -1 and price >= r["cur_sl"]):
+            closed_outcome = "WIN_LOCK" if r["lock_active"] else "LOSS"
+        elif (d == 1 and price >= r["tp2"]) or (d == -1 and price <= r["tp2"]):
+            closed_outcome = "WIN_TP"
+        elif (not r["lock_active"]) and (d * (price - r["entry"]) >= r["lock_trig_r"] * r["risk"]):
+            r["lock_active"] = True
+            r["cur_sl"] = r["lock_price"]
+            r["lock_time_iso"] = datetime.now(timezone.utc).isoformat()
+            self._last_msgs[sid] = (
+                f"{sid} LOCKED! Profit terkunci di {r['lock_price']:.2f} (+{r['lock_val_r']:.2f}R)."
+            )
+
+        if closed_outcome is not None:
+            exit_p = r["tp2"] if closed_outcome == "WIN_TP" else r["cur_sl"]
+            pnl_r = d * (exit_p - r["entry"]) / r["risk"]
+            _append_live_trade(
+                {
+                    "timestamp": int(datetime.now(timezone.utc).timestamp()),
+                    "time_iso": r.get("entry_time_iso", iso),
+                    "exit_time_iso": datetime.now(timezone.utc).isoformat(),
+                    "year": ts_year,
+                    "setup": sid,
+                    "setup_type": SETUP_NAMES.get(sid, sid),
+                    "brain": r.get("brain", SETUP_BRAIN.get(sid, "M15")),
+                    "direction": "BUY" if d == 1 else "SELL",
+                    "timeframe": r.get("timeframe", "15m"),
+                    "entry": round(float(r["entry"]), 2),
+                    "sl": round(float(r["sl"]), 2),
+                    "tp1": round(float(r["lock_trigger"]), 2),
+                    "tp2": round(float(r["tp2"]), 2),
+                    "outcome": closed_outcome,
+                    "win": 1 if pnl_r > 0 else 0,
+                    "pnl_r": round(float(pnl_r), 3),
+                    "entry_reason": r.get("entry_reason", ""),
+                }
+            )
+            lbl_out = "TP HIT!" if closed_outcome == "WIN_TP" else ("PROFIT LOCK (+0.15R)" if closed_outcome == "WIN_LOCK" else "STOP LOSS.")
+            self._last_msgs[sid] = f"{sid} {'BUY' if d==1 else 'SELL'} selesai otomatis: {lbl_out}"
+            self._slots[sid] = None
+
+    def _serialize_slot(
+        self,
+        sid: str,
+        price: float,
+        aba: dict[str, Any] | None,
+        detail: str,
+    ) -> dict[str, Any]:
+        r = self._slots[sid]
+        tf = "15m" if sid in M15_SETUP_IDS else "5m"
+        if r is not None:
+            d = int(r["dir"])
+            pnl_usd = d * (price - r["entry"])
+            pnl_r = pnl_usd / r["risk"]
+            lock_txt = (
+                f"LOCKED +{r['lock_val_r']:.2f}R @ {r['lock_price']:.2f}"
+                if r["lock_active"]
+                else f"Lock di {r['lock_trigger']:.2f} (+{r['lock_trig_r']:.2f}R)"
+            )
+            return {
+                "id": sid,
+                "name": SETUP_NAMES[sid],
+                "brain": SETUP_BRAIN[sid],
+                "timeframe": tf,
+                "status": "RUNNING",
+                "direction": "BUY" if d == 1 else "SELL",
+                "entry": round(r["entry"], 2),
+                "sl": round(r["sl"], 2),
+                "active_sl": round(r["cur_sl"], 2),
+                "lock_trigger": round(r["lock_trigger"], 2),
+                "lock_price": round(r["lock_price"], 2),
+                "lock_active": bool(r["lock_active"]),
+                "tp": round(r["tp2"], 2),
+                "risk_reward": float(r["rr"]),
+                "pnl_usd": round(pnl_usd, 2),
+                "pnl_r": round(pnl_r, 2),
+                "sl_usd": round(r["risk"], 2),
+                "entry_reason": r.get("entry_reason", ""),
+                "invalidation": r.get("invalidation", ""),
+                "aba_aba": None,
+                "detail": f"RUNNING {'BUY' if d==1 else 'SELL'} ({pnl_usd:+.2f}$ | {pnl_r:+.2f}R) • {lock_txt}",
+            }
+        if aba is not None:
+            return {
+                "id": sid,
+                "name": SETUP_NAMES[sid],
+                "brain": SETUP_BRAIN[sid],
+                "timeframe": tf,
+                "status": "ABA_ABA",
+                "direction": aba["direction"],
+                "entry": None,
+                "sl": None,
+                "active_sl": None,
+                "lock_trigger": None,
+                "lock_price": None,
+                "lock_active": False,
+                "tp": None,
+                "risk_reward": 2.5,
+                "pnl_usd": None,
+                "pnl_r": None,
+                "sl_usd": None,
+                "entry_reason": aba.get("reason", ""),
+                "invalidation": aba.get("invalidation", ""),
+                "aba_aba": aba,
+                "detail": detail,
+            }
+        return {
+            "id": sid,
+            "name": SETUP_NAMES[sid],
+            "brain": SETUP_BRAIN[sid],
+            "timeframe": tf,
+            "status": "WAIT",
+            "direction": None,
+            "entry": None,
+            "sl": None,
+            "active_sl": None,
+            "lock_trigger": None,
+            "lock_price": None,
+            "lock_active": False,
+            "tp": None,
+            "risk_reward": 2.5,
+            "pnl_usd": None,
+            "pnl_r": None,
+            "sl_usd": None,
+            "entry_reason": "",
+            "invalidation": "",
+            "aba_aba": None,
+            "detail": detail,
+        }
 
     def evaluate(
         self,
@@ -540,6 +841,7 @@ class LiveTripleTracker:
         df_m15_raw: pd.DataFrame,
         df_h1_raw: pd.DataFrame,
         df_h4_raw: pd.DataFrame,
+        df_m30_raw: pd.DataFrame | None = None,
     ) -> dict[str, Any]:
         df15 = _attach_h4_bias(df_m15_raw.iloc[-180:], df_h4_raw.iloc[-120:], 15)
         r15 = df15.iloc[-2]  # last closed M15 candle
@@ -551,7 +853,6 @@ class LiveTripleTracker:
         hr = int(ts.hour)
         dw = int(ts.dayofweek)
         sess_label = "ASIA" if hr < 7 else ("LONDON" if hr < 12 else ("OVERLAP" if hr < 17 else "LATE_NY"))
-        m3_open = (self.cfg.m3_hour_start <= hr < self.cfg.m3_hour_end) and ((not self.cfg.m3_skip_monday) or dw != 0)
         sp = float(live_row.get("spread", 0.16))
         h4_b = int(r15["h4_bias"])
         h4_txt = "BULL" if h4_b == 1 else ("BEAR" if h4_b == -1 else "NETRAL")
@@ -566,6 +867,11 @@ class LiveTripleTracker:
         ms_arr = _compute_ms_series(hi15[:-1], lo15[:-1], cl15[:-1], self.cfg.ms_fractal_k)
         ms_now = int(ms_arr[-1]) if len(ms_arr) else 0
         ms_txt = "BULL" if ms_now == 1 else ("BEAR" if ms_now == -1 else "NETRAL")
+
+        # 1) Update all active RUNNING slots first (independent per slot)
+        for sid in ALL_SETUP_IDS:
+            if self._slots[sid] is not None:
+                self._update_running_slot(sid, price, int(ts.year), iso)
 
         # M1 8-bar M15 base
         win_prev = df15.iloc[-(self.cfg.m1_base_bars + 2) : -2]
@@ -605,7 +911,7 @@ class LiveTripleTracker:
                 "age": (n15 - 1) - fcidx,
             }
 
-        # M4 nearest H1/H4 SNR levels (2-way bounce, experimental)
+        # M4 nearest H1/H4 SNR levels
         pivs_live = sorted(
             _get_snr_pivots(df_h1_raw.iloc[-180:], k=3, shift_hours=1)
             + _get_snr_pivots(df_h4_raw.iloc[-120:], k=3, shift_hours=4),
@@ -618,284 +924,254 @@ class LiveTripleTracker:
         near_sup = round(max(sup_below), 2) if sup_below else (round(sup_live[-1], 2) if sup_live else None)
         near_res = round(min(res_above), 2) if res_above else (round(res_live[-1], 2) if res_live else None)
 
-        common_levels = {
-            "regime": regime,
-            "session": sess_label,
-            "h4_bias": f"{h4_txt} • MS {ms_txt}",
-            "spread": round(sp, 3),
-            "max_spread": self.cfg.max_spread,
-            "base_high": round(bh_now, 2),
-            "base_low": round(bl_now, 2),
-            "supply_zone": {"proximal": near_res, "distal": round(near_res + self.cfg.m4_tol, 2), "score": 1} if near_res is not None else None,
-            "demand_zone": {"proximal": near_sup, "distal": round(near_sup - self.cfg.m4_tol, 2), "score": 1} if near_sup is not None else None,
-            "fvg_zone": fvg_zone,
-        }
-
-        if self._running is not None:
-            r = self._running
-            d = r["dir"]
-            if abs(price - r["entry"]) <= 45.0:
-                closed_outcome: str | None = None
-                if (d == 1 and price <= r["sl"]) or (d == -1 and price >= r["sl"]):
-                    closed_outcome = "LOSS"
-                elif (d == 1 and price >= r["tp2"]) or (d == -1 and price <= r["tp2"]):
-                    closed_outcome = "WIN_TP"
-                if closed_outcome is not None:
-                    risk = max(abs(r["entry"] - r["sl"]), 1e-6)
-                    exit_p = r["tp2"] if closed_outcome == "WIN_TP" else r["sl"]
-                    pnl_usd = d * (exit_p - r["entry"])
-                    pnl_r = pnl_usd / risk
-                    _append_live_trade(
-                        {
-                            "timestamp": int(datetime.now(timezone.utc).timestamp()),
-                            "time_iso": r.get("entry_time_iso", iso),
-                            "exit_time_iso": datetime.now(timezone.utc).isoformat(),
-                            "year": int(ts.year),
-                            "setup": r["setup"],
-                            "setup_type": SETUP_NAMES.get(r["setup"], r["setup"]),
-                            "direction": "BUY" if d == 1 else "SELL",
-                            "timeframe": "15m",
-                            "entry": round(float(r["entry"]), 2),
-                            "sl": round(float(r["sl"]), 2),
-                            "tp1": round(float(r["tp1"]), 2),
-                            "tp2": round(float(r["tp2"]), 2),
-                            "outcome": closed_outcome,
-                            "win": 1 if closed_outcome == "WIN_TP" else 0,
-                            "pnl_r": round(float(pnl_r), 3),
-                            "entry_reason": r.get("entry_reason", ""),
-                        }
-                    )
-                    self._last_msg = f"{r['setup']} {'BUY' if d==1 else 'SELL'} selesai otomatis: {'TP HIT!' if closed_outcome == 'WIN_TP' else 'STOP LOSS.'}"
-                    self._running = None
-            if self._running is not None:
-                pnl = d * (price - r["entry"])
-                rr_lbl = "1:1" if r["setup"] == "M4" else "1:1.2"
-                rr_num = 1.0 if r["setup"] == "M4" else 1.2
-                reason_txt = r.get("entry_reason", "")
-                return {
-                    **common_levels,
-                    "signal": TradeSignal(
-                        timestamp=ts_int,
-                        time_iso=iso,
-                        direction="BUY" if d == 1 else "SELL",
-                        entry=round(r["entry"], 2),
-                        sl=round(r["sl"], 2),
-                        tp=round(r["tp2"], 2),
-                        risk_reward=rr_num,
-                        ai_confidence=0.0,
-                        method_score=2,
-                        checks=r["checks"],
-                        reason=reason_txt or f"RUNNING {r['setup']} ({pnl:+.2f}$). TP {r['tp2']:.2f} ({rr_lbl}) | SL {r['sl']:.2f}.",
-                        setup_type="RUNNING_TRADE",
-                        features={},
-                        trigger_price=round(r["entry"], 2),
-                        aba_aba_condition=r.get("invalidation", ""),
-                    ).to_dict(),
-                    "tp1": round(r["tp1"], 2),
-                    "tp2": round(r["tp2"], 2),
-                    "tp1_hit": False,
-                    "aba_aba": None,
-                }
-
-        aba_list: list[dict[str, str]] = []
-        triggered: dict[str, Any] | None = None
-
-        # --- M1: Momentum Break Base (M15, 24 jam, H4_ALIGNED, cost_r <= 5%) ---
+        # 2) Otak 1 (M15): M1, M3, M4 independent evaluations
+        m1_aba: dict[str, str] | None = None
         m1_detail = ""
-        m1_triggered = False
-        if h4_b == 0:
-            m1_detail = f"H4 Bias NETRAL • Butuh searah H4 (Base {bl_now:.2f}–{bh_now:.2f})"
-        elif (h4_b == 1 and e20_15 <= e50_15) or (h4_b == -1 and e20_15 >= e50_15):
-            m1_detail = f"EMA M15 belum searah H4 {h4_txt}"
-        else:
-            d15 = h4_b
-            rng15 = max(float(r15["high"]) - float(r15["low"]), 1e-6)
-            br15 = abs(float(r15["close"]) - float(r15["open"])) / rng15
-            if (
-                0.8 * a15 <= (bh_prev - bl_prev) <= 3.2 * a15
-                and br15 >= self.cfg.m1_body_ratio
-                and 0.8 * a15 <= rng15 <= 2.3 * a15
-                and sp <= self.cfg.max_spread
-            ):
-                if (d15 == 1 and float(r15["close"]) > bh_prev and float(r15["close"]) > float(r15["open"])) or (
-                    d15 == -1 and float(r15["close"]) < bl_prev and float(r15["close"]) < float(r15["open"])
-                ):
-                    sl_p = (bl_prev - 0.15 * a15 - sp) if d15 == 1 else (bh_prev + 0.15 * a15 + sp)
-                    risk = d15 * (price - sl_p)
-                    if risk > 0 and 0.5 * a15 <= risk <= 3.5 * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m1_max_cost_r:
-                        m1_triggered = True
-                        triggered = {
-                            "setup": "M1", "dir": d15, "entry": price, "sl": sl_p,
-                            "tp1": price + d15 * risk, "tp2": price + d15 * self.cfg.m1_rr * risk,
-                            "invalidation": f"SL di luar base {sl_p:.2f} (ditutup otomatis oleh sistem saat TP/SL kena).",
-                            "entry_reason": f"Break Base M15 {bl_prev:.2f}–{bh_prev:.2f} searah H4 {h4_txt}, body {br15*100:.0f}% (≥65%), rasio biaya ≤5%.",
-                        }
-                        m1_detail = f"TERPICU {'BUY' if d15==1 else 'SELL'} breakout base {bl_prev:.2f}–{bh_prev:.2f}"
-            if not m1_triggered:
-                if base_ok:
-                    trig_lvl = bh_now if d15 == 1 else bl_now
-                    inv_lvl = bl_now if d15 == 1 else bh_now
-                    m1_detail = f"ABA-ABA {'BUY' if d15==1 else 'SELL'} {'>' if d15==1 else '<'} {trig_lvl:.2f} (batal close {'<' if d15==1 else '>'} {inv_lvl:.2f} | biaya ≤5%)"
-                    aba_list.append({
-                        "setup": "M1",
-                        "name": SETUP_NAMES["M1"],
-                        "direction": "BUY" if d15 == 1 else "SELL",
-                        "zone": f"Base M15 {bl_now:.2f}–{bh_now:.2f}",
-                        "reason": f"Arah H4 {h4_txt} & EMA M15 searah; menunggu breakout konsolidasi (Base) dengan biaya spread ≤ 5%.",
-                        "trigger": f"Entry jika candle M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 65%, rasio biaya ≤ 5%).",
-                        "invalidation": f"BATAL jika candle M15 close menembus luar base ({'<' if d15==1 else '>'} {inv_lvl:.2f}) atau tren H4 berubah.",
-                    })
-                else:
-                    m1_detail = f"Menunggu base rapi (lebar {base_span:.2f}$, ideal {0.8*a15:.2f}–{3.2*a15:.2f}$)"
-
-        # --- M3: FVG Pullback (M15, Sel-Jum 07:00-00:00 WIB, gap>=0.70 ATR, MS aligned, SL<=2.4 ATR, cost<=11%) ---
-        m3_detail = ""
-        m3_triggered = False
-        if self.cfg.m3_skip_monday and dw == 0:
-            m3_detail = "Libur hari Senin (M1 tetap aktif 24 jam)"
-        elif not (self.cfg.m3_hour_start <= hr < self.cfg.m3_hour_end):
-            m3_detail = "Istirahat sesi LATE_NY (00:00–07:00 WIB) • M1 tetap aktif 24 jam"
-        elif fvg_zone is None:
-            m3_detail = f"Belum ada FVG kuat (gap ≥ 0.70×ATR) searah MS {ms_txt} & H4 {h4_txt}"
-        else:
-            fd = 1 if fvg_zone["direction"] == "BUY" else -1
-            ftop, fbot = fvg_zone["top"], fvg_zone["bot"]
-            in_fvg = (float(r15["low"]) <= ftop and float(r15["close"]) > fbot and float(r15["close"]) > float(r15["open"])) if fd == 1 else (float(r15["high"]) >= fbot and float(r15["close"]) < ftop and float(r15["close"]) < float(r15["open"]))
-            if in_fvg and sp <= self.cfg.max_spread:
-                sl_f = (fbot - 0.2 * a15 - sp) if fd == 1 else (ftop + 0.2 * a15 + sp)
-                risk = fd * (price - sl_f)
-                if risk > 0 and 0.5 * a15 <= risk <= self.cfg.m3_max_risk_atr * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m3_max_cost_r:
-                    m3_triggered = True
-                    if triggered is None:
-                        triggered = {
-                            "setup": "M3", "dir": fd, "entry": price, "sl": sl_f,
-                            "tp1": price + fd * risk, "tp2": price + fd * self.cfg.m3_rr * risk,
-                            "invalidation": f"SL di luar celah FVG {sl_f:.2f} (ditutup otomatis oleh sistem saat TP/SL kena).",
-                            "entry_reason": f"Pullback retest FVG {fbot:.2f}–{ftop:.2f} searah MS {ms_txt} & tidak lawan H4 {h4_txt}.",
-                        }
-                    m3_detail = f"TERPICU {'BUY' if fd==1 else 'SELL'} retest FVG {fbot:.2f}–{ftop:.2f}"
-            if not m3_triggered:
-                inv_f = fbot if fd == 1 else ftop
-                m3_detail = f"ABA-ABA {'BUY' if fd==1 else 'SELL'} FVG {fbot:.2f}–{ftop:.2f} (MS {ms_txt} | batal close {'<' if fd==1 else '>'} {inv_f:.2f})"
-                aba_list.append({
-                    "setup": "M3",
-                    "name": SETUP_NAMES["M3"],
-                    "direction": fvg_zone["direction"],
-                    "zone": f"FVG M15 {fbot:.2f}–{ftop:.2f} (MS {ms_txt})",
-                    "reason": f"Ada celah FVG kuat (≥ 0.70×ATR) searah Market Structure {ms_txt} & tidak lawan H4 {h4_txt}.",
-                    "trigger": f"Entry saat retest FVG & close bertahan {fvg_zone['direction']} (SL ≤ 2.4×ATR, biaya ≤ 11%).",
-                    "invalidation": f"BATAL otomatis jika candle M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
-                })
-
-        # --- M4: SNR Bounce searah H4 (dalam pengembangan, 24 jam, SL=TP=$12) ---
-        m4_detail = ""
-        m4_triggered = False
-        if not self.cfg.m4_enabled:
-            m4_detail = "Nonaktif"
-        elif sp > self.cfg.max_spread:
-            m4_detail = f"Spread tinggi (${sp:.2f} > ${self.cfg.max_spread:.2f})"
-        elif self.cfg.m4_require_h4 and h4_b == 0:
-            m4_detail = "H4 Bias NETRAL • Menunggu arah tren H4 jelas"
-        else:
-            d4 = 0
-            hit_lvl = 0.0
-            if (not self.cfg.m4_require_h4) or h4_b == 1:
-                for lvl in reversed(sup_live):
-                    if lvl - self.cfg.m4_tol <= float(r15["low"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) > lvl and float(r15["close"]) > float(r15["open"]):
-                        d4, hit_lvl = 1, lvl
-                        break
-            if d4 == 0 and ((not self.cfg.m4_require_h4) or h4_b == -1):
-                for lvl in reversed(res_live):
-                    if lvl - self.cfg.m4_tol <= float(r15["high"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) < lvl and float(r15["close"]) < float(r15["open"]):
-                        d4, hit_lvl = -1, lvl
-                        break
-            if d4 != 0 and abs(price - hit_lvl) <= self.cfg.m4_max_entry_dist:
-                m4_triggered = True
-                dist_lvl = abs(price - hit_lvl)
-                if triggered is None:
-                    sl4 = price - d4 * self.cfg.m4_sl_usd
-                    triggered = {
-                        "setup": "M4", "dir": d4, "entry": price, "sl": sl4,
-                        "tp1": price + d4 * self.cfg.m4_sl_usd,
-                        "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
-                        "invalidation": f"SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}) • ditutup otomatis oleh sistem saat TP/SL kena.",
-                        "entry_reason": f"Pantulan {'Support' if d4==1 else 'Resistance'} H1/H4 {hit_lvl:.2f} searah tren H4 {h4_txt} (jarak ${dist_lvl:.2f} dari zona).",
-                    }
-                m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} searah H4 {h4_txt} (SL/TP ${self.cfg.m4_sl_usd:.0f})"
-            elif d4 != 0:
-                m4_detail = f"Dilewati: harga sudah terlalu jauh dari SNR {hit_lvl:.2f} (${abs(price - hit_lvl):.2f} > ${self.cfg.m4_max_entry_dist:.1f})"
+        if self._slots["M1"] is None:
+            if h4_b == 0:
+                m1_detail = f"H4 Bias NETRAL • Butuh searah H4 (Base {bl_now:.2f}–{bh_now:.2f})"
+            elif (h4_b == 1 and e20_15 <= e50_15) or (h4_b == -1 and e20_15 >= e50_15):
+                m1_detail = f"EMA M15 belum searah H4 {h4_txt}"
             else:
-                target_lbl = "BUY" if h4_b == 1 else "SELL"
-                target_lvl = f"{near_sup:.2f}" if h4_b == 1 and near_sup is not None else (f"{near_res:.2f}" if h4_b == -1 and near_res is not None else "--")
-                m4_detail = f"ABA-ABA searah H4 {h4_txt}: {target_lbl} @{target_lvl} (±$1.50, SL/TP ${self.cfg.m4_sl_usd:.0f}, maks $5.50 dari zona)"
-                if not aba_list:
-                    aba_list.append({
+                d15 = h4_b
+                rng15 = max(float(r15["high"]) - float(r15["low"]), 1e-6)
+                br15 = abs(float(r15["close"]) - float(r15["open"])) / rng15
+                opened_m1 = False
+                if (
+                    0.8 * a15 <= (bh_prev - bl_prev) <= 3.2 * a15
+                    and br15 >= self.cfg.m1_body_ratio
+                    and 0.8 * a15 <= rng15 <= 2.3 * a15
+                    and sp <= self.cfg.max_spread
+                ):
+                    if (d15 == 1 and float(r15["close"]) > bh_prev and float(r15["close"]) > float(r15["open"])) or (
+                        d15 == -1 and float(r15["close"]) < bl_prev and float(r15["close"]) < float(r15["open"])
+                    ):
+                        sl_p = (bl_prev - 0.15 * a15 - sp) if d15 == 1 else (bh_prev + 0.15 * a15 + sp)
+                        risk = d15 * (price - sl_p)
+                        if risk > 0 and 0.5 * a15 <= risk <= 3.5 * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m1_max_cost_r:
+                            self._open_slot(
+                                "M1",
+                                {
+                                    "dir": d15, "entry": price, "sl": sl_p,
+                                    "tp2": price + d15 * self.cfg.m1_rr * risk,
+                                    "invalidation": f"SL di luar base {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                                    "entry_reason": f"Break Base M15 {bl_prev:.2f}–{bh_prev:.2f} searah H4 {h4_txt}, body {br15*100:.0f}% (≥65%), biaya ≤5%.",
+                                },
+                                self.cfg.m1_rr,
+                                "15m",
+                            )
+                            opened_m1 = True
+                            m1_detail = f"TERPICU {'BUY' if d15==1 else 'SELL'} breakout base {bl_prev:.2f}–{bh_prev:.2f}"
+                if not opened_m1:
+                    if base_ok:
+                        trig_lvl = bh_now if d15 == 1 else bl_now
+                        inv_lvl = bl_now if d15 == 1 else bh_now
+                        m1_detail = f"ABA-ABA {'BUY' if d15==1 else 'SELL'} {'>' if d15==1 else '<'} {trig_lvl:.2f} (batal close {'<' if d15==1 else '>'} {inv_lvl:.2f} | biaya ≤5%)"
+                        m1_aba = {
+                            "setup": "M1",
+                            "name": SETUP_NAMES["M1"],
+                            "direction": "BUY" if d15 == 1 else "SELL",
+                            "zone": f"Base M15 {bl_now:.2f}–{bh_now:.2f}",
+                            "reason": f"Arah H4 {h4_txt} & EMA M15 searah; menunggu breakout konsolidasi (Base) dengan biaya spread ≤ 5%.",
+                            "trigger": f"Entry jika M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 65%, TP 1:2.5, Lock +0.60R→+0.15R).",
+                            "invalidation": f"BATAL jika M15 close menembus luar base ({'<' if d15==1 else '>'} {inv_lvl:.2f}) atau tren H4 berubah.",
+                        }
+                    else:
+                        m1_detail = f"Menunggu base rapi (lebar {base_span:.2f}$, ideal {0.8*a15:.2f}–{3.2*a15:.2f}$)"
+
+        m3_aba: dict[str, str] | None = None
+        m3_detail = ""
+        if self._slots["M3"] is None:
+            if self.cfg.m3_skip_monday and dw == 0:
+                m3_detail = "Libur hari Senin (M1 & M4 tetap aktif 24 jam)"
+            elif not (self.cfg.m3_hour_start <= hr < self.cfg.m3_hour_end):
+                m3_detail = "Istirahat sesi LATE_NY (00:00–07:00 WIB) • M1 & M4 tetap aktif"
+            elif fvg_zone is None:
+                m3_detail = f"Belum ada FVG kuat (gap ≥ 0.70×ATR) searah MS {ms_txt} & H4 {h4_txt}"
+            else:
+                fd = 1 if fvg_zone["direction"] == "BUY" else -1
+                ftop, fbot = fvg_zone["top"], fvg_zone["bot"]
+                in_fvg = (float(r15["low"]) <= ftop and float(r15["close"]) > fbot and float(r15["close"]) > float(r15["open"])) if fd == 1 else (float(r15["high"]) >= fbot and float(r15["close"]) < ftop and float(r15["close"]) < float(r15["open"]))
+                opened_m3 = False
+                if in_fvg and sp <= self.cfg.max_spread:
+                    sl_f = (fbot - 0.2 * a15 - sp) if fd == 1 else (ftop + 0.2 * a15 + sp)
+                    risk = fd * (price - sl_f)
+                    if risk > 0 and 0.5 * a15 <= risk <= self.cfg.m3_max_risk_atr * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m3_max_cost_r:
+                        self._open_slot(
+                            "M3",
+                            {
+                                "dir": fd, "entry": price, "sl": sl_f,
+                                "tp2": price + fd * self.cfg.m3_rr * risk,
+                                "invalidation": f"SL di luar celah FVG {sl_f:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                                "entry_reason": f"Pullback retest FVG {fbot:.2f}–{ftop:.2f} searah MS {ms_txt} & tidak lawan H4 {h4_txt}.",
+                            },
+                            self.cfg.m3_rr,
+                            "15m",
+                        )
+                        opened_m3 = True
+                        m3_detail = f"TERPICU {'BUY' if fd==1 else 'SELL'} retest FVG {fbot:.2f}–{ftop:.2f}"
+                if not opened_m3:
+                    inv_f = fbot if fd == 1 else ftop
+                    m3_detail = f"ABA-ABA {'BUY' if fd==1 else 'SELL'} FVG {fbot:.2f}–{ftop:.2f} (MS {ms_txt} | batal close {'<' if fd==1 else '>'} {inv_f:.2f})"
+                    m3_aba = {
+                        "setup": "M3",
+                        "name": SETUP_NAMES["M3"],
+                        "direction": fvg_zone["direction"],
+                        "zone": f"FVG M15 {fbot:.2f}–{ftop:.2f} (MS {ms_txt})",
+                        "reason": f"Ada celah FVG kuat (≥ 0.70×ATR) searah Market Structure {ms_txt} & tidak lawan H4 {h4_txt}.",
+                        "trigger": f"Entry saat retest FVG & close bertahan {fvg_zone['direction']} (SL ≤ 2.4×ATR, TP 1:2.5, Lock +0.60R→+0.15R).",
+                        "invalidation": f"BATAL jika M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
+                    }
+
+        m4_aba: dict[str, str] | None = None
+        m4_detail = ""
+        if self._slots["M4"] is None:
+            if not self.cfg.m4_enabled:
+                m4_detail = "Nonaktif"
+            elif sp > self.cfg.max_spread:
+                m4_detail = f"Spread tinggi (${sp:.2f} > ${self.cfg.max_spread:.2f})"
+            elif self.cfg.m4_require_h4 and h4_b == 0:
+                m4_detail = "H4 Bias NETRAL • Menunggu arah tren H4 jelas"
+            else:
+                d4 = 0
+                hit_lvl = 0.0
+                if (not self.cfg.m4_require_h4) or h4_b == 1:
+                    for lvl in reversed(sup_live):
+                        if lvl - self.cfg.m4_tol <= float(r15["low"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) > lvl and float(r15["close"]) > float(r15["open"]):
+                            d4, hit_lvl = 1, lvl
+                            break
+                if d4 == 0 and ((not self.cfg.m4_require_h4) or h4_b == -1):
+                    for lvl in reversed(res_live):
+                        if lvl - self.cfg.m4_tol <= float(r15["high"]) <= lvl + self.cfg.m4_tol and float(r15["close"]) < lvl and float(r15["close"]) < float(r15["open"]):
+                            d4, hit_lvl = -1, lvl
+                            break
+                if d4 != 0 and abs(price - hit_lvl) <= self.cfg.m4_max_entry_dist:
+                    dist_lvl = abs(price - hit_lvl)
+                    sl4 = price - d4 * self.cfg.m4_sl_usd
+                    self._open_slot(
+                        "M4",
+                        {
+                            "dir": d4, "entry": price, "sl": sl4,
+                            "tp2": price + d4 * self.cfg.m4_rr * self.cfg.m4_sl_usd,
+                            "invalidation": f"SL tetap ${self.cfg.m4_sl_usd:.0f} ({sl4:.2f}) • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                            "entry_reason": f"Pantulan {'Support' if d4==1 else 'Resistance'} H1/H4 {hit_lvl:.2f} searah tren H4 {h4_txt} (jarak ${dist_lvl:.2f} dari zona).",
+                        },
+                        self.cfg.m4_rr,
+                        "15m",
+                    )
+                    m4_detail = f"TERPICU {'BUY' if d4==1 else 'SELL'} pantulan SNR {hit_lvl:.2f} searah H4 {h4_txt}"
+                elif d4 != 0:
+                    m4_detail = f"Dilewati: harga sudah jauh dari SNR {hit_lvl:.2f} (${abs(price - hit_lvl):.2f} > ${self.cfg.m4_max_entry_dist:.1f})"
+                else:
+                    target_lbl = "BUY" if h4_b == 1 else "SELL"
+                    target_lvl = f"{near_sup:.2f}" if h4_b == 1 and near_sup is not None else (f"{near_res:.2f}" if h4_b == -1 and near_res is not None else "--")
+                    m4_detail = f"ABA-ABA searah H4 {h4_txt}: {target_lbl} @{target_lvl} (±$1.50, SL ${self.cfg.m4_sl_usd:.0f}, TP 1:2.5)"
+                    m4_aba = {
                         "setup": "M4",
                         "name": SETUP_NAMES["M4"],
                         "direction": target_lbl,
                         "zone": f"{'Support' if h4_b==1 else 'Resistance'} {target_lvl} (±$1.50 • H4 {h4_txt})",
-                        "reason": f"Mengikuti tren H4 {h4_txt} di level {'Support' if h4_b==1 else 'Resistance'} H1/H4 (tidak lawan arah, SL/TP tetap ${self.cfg.m4_sl_usd:.0f}).",
-                        "trigger": f"Entry saat candle M15 menyentuh SNR & close memantul searah H4 (SL/TP tetap ${self.cfg.m4_sl_usd:.0f}, 1:1).",
-                        "invalidation": f"BATAL jika candle M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
-                    })
+                        "reason": f"Mengikuti tren H4 {h4_txt} di level {'Support' if h4_b==1 else 'Resistance'} H1/H4 (SL ${self.cfg.m4_sl_usd:.0f}, TP 1:2.5, Lock +0.60R→+0.15R).",
+                        "trigger": f"Entry saat M15 menyentuh SNR & close memantul searah H4 (maks jarak ${self.cfg.m4_max_entry_dist:.1f}).",
+                        "invalidation": f"BATAL jika M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
+                    }
+
+        # 3) Otak 2 (M5): N1, N2, N3, N4 independent evaluations
+        m5_eval: dict[str, Any] | None = None
+        if df_m30_raw is not None and not df_m30_raw.empty and len(df_m5_raw) >= 120:
+            m5_eval = evaluate_m5_brain_live(
+                df_m5_raw,
+                df_m15_raw,
+                df_m30_raw,
+                df_h1_raw,
+                df_h4_raw,
+                slippage=self.cfg.slippage,
+                max_spread=self.cfg.m5_max_spread,
+                max_cost_r=self.cfg.m5_max_cost_r,
+                tp_rr=self.cfg.m5_rr,
+            )
+            for sid in M5_SETUP_IDS:
+                sdata = m5_eval["slots"][sid]
+                if self._slots[sid] is None and sdata["triggered"] is not None:
+                    self._open_slot(sid, sdata["triggered"], self.cfg.m5_rr, "5m")
+
+        # 4) Serialize all 7 slots independently
+        slots_out: list[dict[str, Any]] = [
+            self._serialize_slot("M1", price, m1_aba, m1_detail),
+            self._serialize_slot("M3", price, m3_aba, m3_detail),
+            self._serialize_slot("M4", price, m4_aba, m4_detail),
+        ]
+        for sid in M5_SETUP_IDS:
+            if m5_eval is not None:
+                sdata = m5_eval["slots"][sid]
+                slots_out.append(self._serialize_slot(sid, price, sdata["aba"], sdata["detail"]))
+            else:
+                slots_out.append(self._serialize_slot(sid, price, None, "Data M30 belum tersedia"))
+
+        common_levels = {
+            "regime": regime,
+            "session": sess_label,
+            "h4_bias": f"{h4_txt} • MS {ms_txt}",
+            "four_tf_label": m5_eval["four_tf_label"] if m5_eval else f"H4:{h4_txt}",
+            "spread": round(sp, 3),
+            "max_spread": self.cfg.max_spread,
+            "base_high": round(bh_now, 2),
+            "base_low": round(bl_now, 2),
+            "base_m5_high": m5_eval["base_m5_high"] if m5_eval else None,
+            "base_m5_low": m5_eval["base_m5_low"] if m5_eval else None,
+            "supply_zone": {"proximal": near_res, "distal": round(near_res + self.cfg.m4_tol, 2), "score": 1} if near_res is not None else None,
+            "demand_zone": {"proximal": near_sup, "distal": round(near_sup - self.cfg.m4_tol, 2), "score": 1} if near_sup is not None else None,
+            "fvg_zone": fvg_zone,
+            "slots": slots_out,
+        }
 
         checks = [
-            MethodCheck(name=SETUP_NAMES["M1"], passed=m1_triggered, detail=m1_detail),
-            MethodCheck(name=SETUP_NAMES["M3"], passed=m3_triggered, detail=m3_detail),
-            MethodCheck(name=SETUP_NAMES["M4"], passed=m4_triggered, detail=m4_detail),
+            MethodCheck(name=s["name"], passed=(s["status"] == "RUNNING"), detail=s["detail"])
+            for s in slots_out
         ]
 
-        if triggered is not None:
-            rr_lbl = "1:1" if triggered["setup"] == "M4" else "1:1.2"
-            rr_num = 1.0 if triggered["setup"] == "M4" else 1.2
-            self._running = {
-                "setup": triggered["setup"],
-                "dir": triggered["dir"],
-                "entry": triggered["entry"],
-                "entry_time_iso": datetime.now(timezone.utc).isoformat(),
-                "sl": triggered["sl"],
-                "tp1": triggered["tp1"],
-                "tp2": triggered["tp2"],
-                "tp1_hit": False,
-                "invalidation": triggered["invalidation"],
-                "entry_reason": triggered.get("entry_reason", ""),
-                "checks": checks,
-            }
+        # Backward-compatible top-level signal picked from first RUNNING, else first ABA_ABA
+        running_slots = [s for s in slots_out if s["status"] == "RUNNING"]
+        aba_slots = [s for s in slots_out if s["status"] == "ABA_ABA"]
+        primary = running_slots[0] if running_slots else (aba_slots[0] if aba_slots else None)
+
+        if primary is not None and primary["status"] == "RUNNING":
             return {
                 **common_levels,
                 "signal": TradeSignal(
                     timestamp=ts_int,
                     time_iso=iso,
-                    direction="BUY" if triggered["dir"] == 1 else "SELL",
-                    entry=round(triggered["entry"], 2),
-                    sl=round(triggered["sl"], 2),
-                    tp=round(triggered["tp2"], 2),
-                    risk_reward=rr_num,
+                    direction=primary["direction"],
+                    entry=primary["entry"],
+                    sl=primary["active_sl"],
+                    tp=primary["tp"],
+                    risk_reward=primary["risk_reward"],
                     ai_confidence=0.0,
-                    method_score=2,
+                    method_score=len(running_slots),
                     checks=checks,
-                    reason=triggered.get("entry_reason") or f"ENTRY {triggered['setup']} | TP {triggered['tp2']:.2f} ({rr_lbl}) | SL {triggered['sl']:.2f}.",
+                    reason=primary["entry_reason"] or primary["detail"],
                     setup_type="RUNNING_TRADE",
                     features={},
-                    trigger_price=round(triggered["entry"], 2),
-                    aba_aba_condition=triggered["invalidation"],
+                    trigger_price=primary["entry"],
+                    aba_aba_condition=primary["invalidation"],
                 ).to_dict(),
-                "tp1": round(triggered["tp1"], 2),
-                "tp2": round(triggered["tp2"], 2),
-                "tp1_hit": False,
+                "tp1": primary["lock_trigger"],
+                "tp2": primary["tp"],
+                "tp1_hit": primary["lock_active"],
                 "aba_aba": None,
             }
 
-        primary_aba = aba_list[0] if aba_list else None
+        primary_aba = primary["aba_aba"] if primary is not None else None
         direction = "WAIT"
         if primary_aba is not None:
             direction = "STANDBY_BUY" if primary_aba["direction"] == "BUY" else "STANDBY_SELL"
-        msg = self._last_msg or (
-            f"ABA-ABA {primary_aba['setup']} ({primary_aba['direction']}) di {primary_aba['zone']}. {primary_aba['invalidation']}"
+        last_evt = next(iter(self._last_msgs.values()), None)
+        self._last_msgs.clear()
+        msg = last_evt or (
+            f"ABA-ABA {primary_aba['setup']} ({primary_aba['direction']}) di {primary_aba['zone']}."
             if primary_aba
-            else f"Sesi: {sess_label} | H4: {h4_txt} • MS: {ms_txt}. Menunggu setup M1 / M3."
+            else f"Sesi: {sess_label} | H4: {h4_txt} • MS: {ms_txt}. Menunggu setup M1/M3/M4 atau N1–N4."
         )
-        self._last_msg = None
         return {
             **common_levels,
             "signal": TradeSignal(
@@ -907,7 +1183,7 @@ class LiveTripleTracker:
                 tp=None,
                 risk_reward=None,
                 ai_confidence=0.0,
-                method_score=1 if primary_aba else 0,
+                method_score=len(aba_slots),
                 checks=checks,
                 reason=msg,
                 setup_type="ABA_ABA" if primary_aba else "NO_SETUP",

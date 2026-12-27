@@ -18,7 +18,7 @@ from .market_data import (
     fetch_xauusd_candles,
     get_current_session_label,
 )
-from .triple_edge import TRIPLE_CFG, LiveTripleTracker, clear_live_trades, get_live_trades_stats
+from .triple_edge import TRIPLE_CFG, LiveTripleTracker, get_live_trades_stats
 
 _bg_task: asyncio.Task[Any] | None = None
 
@@ -30,6 +30,7 @@ async def _background_monitor() -> None:
         try:
             df_m5 = (await asyncio.to_thread(fetch_xauusd_candles, "5m", 200))[0]
             df_m15 = (await asyncio.to_thread(fetch_xauusd_candles, "15m", 200))[0]
+            df_m30 = (await asyncio.to_thread(fetch_xauusd_candles, "30m", 200))[0]
             df_h1 = (await asyncio.to_thread(fetch_xauusd_candles, "1h", 200))[0]
             df_h4 = (await asyncio.to_thread(fetch_xauusd_candles, "4h", 200))[0]
             tick_price, tick_ts = await asyncio.to_thread(fetch_live_tick)
@@ -40,9 +41,10 @@ async def _background_monitor() -> None:
             if tick_price is not None and tick_ts is not None:
                 df_m5 = apply_live_tick_to_df(df_m5, tick_price, tick_ts, "5m")
                 df_m15 = apply_live_tick_to_df(df_m15, tick_price, tick_ts, "15m")
+                df_m30 = apply_live_tick_to_df(df_m30, tick_price, tick_ts, "30m")
                 df_h1 = apply_live_tick_to_df(df_h1, tick_price, tick_ts, "1h")
                 df_h4 = apply_live_tick_to_df(df_h4, tick_price, tick_ts, "4h")
-            tracker.evaluate(df_m5, df_m15, df_h1, df_h4)
+            tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30)
         except Exception:
             pass
         await asyncio.sleep(5.0)
@@ -59,7 +61,7 @@ async def lifespan(_app: FastAPI):
             _bg_task.cancel()
 
 
-app = FastAPI(title="XAUUSDm Triple-Edge Terminal", version="6.1.0", lifespan=lifespan)
+app = FastAPI(title="XAUUSDm Dual-Brain Terminal", version="7.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -80,6 +82,7 @@ def _build_payload(
     df_chart: pd.DataFrame,
     df_m5: pd.DataFrame,
     df_m15: pd.DataFrame,
+    df_m30: pd.DataFrame,
     df_h1: pd.DataFrame,
     df_h4: pd.DataFrame,
     source: str,
@@ -105,7 +108,7 @@ def _build_payload(
         ema20_line.append({"time": ts, "value": round(float(e20_val), 3)})
         ema50_line.append({"time": ts, "value": round(float(row["ema50"]), 3)})
 
-    ev = tracker.evaluate(df_m5, df_m15, df_h1, df_h4)
+    ev = tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30)
 
     last_row = df_chart.iloc[-1]
     prev_row = df_chart.iloc[-2] if len(df_chart) > 1 else last_row
@@ -134,10 +137,13 @@ def _build_payload(
         "regime": ev["regime"],
         "session": ev["session"],
         "h4_bias": ev["h4_bias"],
+        "four_tf_label": ev.get("four_tf_label", ""),
         "spread": ev["spread"],
         "max_spread": ev["max_spread"],
         "base_high": ev["base_high"],
         "base_low": ev["base_low"],
+        "base_m5_high": ev.get("base_m5_high"),
+        "base_m5_low": ev.get("base_m5_low"),
         "supply_zone": ev["supply_zone"],
         "demand_zone": ev["demand_zone"],
         "fvg_zone": ev["fvg_zone"],
@@ -146,17 +152,18 @@ def _build_payload(
         "tp2": ev["tp2"],
         "tp1_hit": ev["tp1_hit"],
         "aba_aba": ev["aba_aba"],
+        "slots": ev.get("slots", []),
     }
 
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "version": "5.0-triple-edge"}
+    return {"status": "ok", "version": "7.0-dual-brain"}
 
 
 @app.post("/api/reset-trade")
 def reset_trade() -> dict[str, Any]:
-    return {"status": "disabled", "message": "Posisi ditutup otomatis oleh sistem saat TP/SL kena."}
+    return {"status": "disabled", "message": "Posisi ditutup otomatis oleh sistem saat TP/Lock/SL kena."}
 
 
 @app.get("/api/live-trades")
@@ -166,8 +173,7 @@ def live_trades() -> dict[str, Any]:
 
 @app.post("/api/live-trades/reset")
 def reset_live_trades() -> dict[str, Any]:
-    clear_live_trades()
-    return {"status": "cleared"}
+    return {"status": "disabled", "message": "Riwayat trade live bersifat permanen."}
 
 
 @app.get("/api/market")
@@ -179,6 +185,7 @@ def get_market(
     df_chart, source = fetch_xauusd_candles(timeframe=timeframe, limit=limit)
     df_m5 = df_chart if timeframe == "5m" else fetch_xauusd_candles(timeframe="5m", limit=200)[0]
     df_m15 = df_chart if timeframe == "15m" else fetch_xauusd_candles(timeframe="15m", limit=200)[0]
+    df_m30 = df_chart if timeframe == "30m" else fetch_xauusd_candles(timeframe="30m", limit=200)[0]
     df_h1 = df_chart if timeframe == "1h" else fetch_xauusd_candles(timeframe="1h", limit=200)[0]
     df_h4 = df_chart if timeframe == "4h" else fetch_xauusd_candles(timeframe="4h", limit=200)[0]
 
@@ -192,10 +199,11 @@ def get_market(
         df_chart = apply_live_tick_to_df(df_chart, tick_price, tick_ts, timeframe)
         df_m5 = apply_live_tick_to_df(df_m5, tick_price, tick_ts, "5m")
         df_m15 = apply_live_tick_to_df(df_m15, tick_price, tick_ts, "15m")
+        df_m30 = apply_live_tick_to_df(df_m30, tick_price, tick_ts, "30m")
         df_h1 = apply_live_tick_to_df(df_h1, tick_price, tick_ts, "1h")
         df_h4 = apply_live_tick_to_df(df_h4, tick_price, tick_ts, "4h")
 
-    return _build_payload(df_chart, df_m5, df_m15, df_h1, df_h4, source, timeframe)
+    return _build_payload(df_chart, df_m5, df_m15, df_m30, df_h1, df_h4, source, timeframe)
 
 
 @app.get("/api/backtest")
@@ -217,6 +225,7 @@ async def stream_market(
         df_chart, source = await asyncio.to_thread(fetch_xauusd_candles, timeframe, 250)
         df_m5 = df_chart if timeframe == "5m" else (await asyncio.to_thread(fetch_xauusd_candles, "5m", 200))[0]
         df_m15 = df_chart if timeframe == "15m" else (await asyncio.to_thread(fetch_xauusd_candles, "15m", 200))[0]
+        df_m30 = df_chart if timeframe == "30m" else (await asyncio.to_thread(fetch_xauusd_candles, "30m", 200))[0]
         df_h1 = df_chart if timeframe == "1h" else (await asyncio.to_thread(fetch_xauusd_candles, "1h", 200))[0]
         df_h4 = df_chart if timeframe == "4h" else (await asyncio.to_thread(fetch_xauusd_candles, "4h", 200))[0]
         tick_count = 0
@@ -233,6 +242,9 @@ async def stream_market(
                     new_m15, s15 = await asyncio.to_thread(fetch_xauusd_candles, "15m", 200)
                     if "Spot" in s15:
                         df_m15 = new_m15
+                    new_m30, s30 = await asyncio.to_thread(fetch_xauusd_candles, "30m", 200)
+                    if "Spot" in s30:
+                        df_m30 = new_m30
                     new_h1, sh1 = await asyncio.to_thread(fetch_xauusd_candles, "1h", 200)
                     if "Spot" in sh1:
                         df_h1 = new_h1
@@ -250,10 +262,11 @@ async def stream_market(
                     df_chart = apply_live_tick_to_df(df_chart, tick_price, tick_ts, timeframe)
                     df_m5 = apply_live_tick_to_df(df_m5, tick_price, tick_ts, "5m")
                     df_m15 = apply_live_tick_to_df(df_m15, tick_price, tick_ts, "15m")
+                    df_m30 = apply_live_tick_to_df(df_m30, tick_price, tick_ts, "30m")
                     df_h1 = apply_live_tick_to_df(df_h1, tick_price, tick_ts, "1h")
                     df_h4 = apply_live_tick_to_df(df_h4, tick_price, tick_ts, "4h")
 
-                payload = _build_payload(df_chart, df_m5, df_m15, df_h1, df_h4, source, timeframe)
+                payload = _build_payload(df_chart, df_m5, df_m15, df_m30, df_h1, df_h4, source, timeframe)
                 await websocket.send_json(payload)
                 tick_count += 1
             except WebSocketDisconnect:

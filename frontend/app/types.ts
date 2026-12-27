@@ -57,6 +57,30 @@ export interface AbaAbaInfo {
   invalidation: string;
 }
 
+export interface SlotState {
+  id: string;
+  name: string;
+  brain: "M15" | "M5";
+  timeframe: string;
+  status: "RUNNING" | "ABA_ABA" | "WAIT";
+  direction: "BUY" | "SELL" | null;
+  entry: number | null;
+  sl: number | null;
+  active_sl: number | null;
+  lock_trigger: number | null;
+  lock_price: number | null;
+  lock_active: boolean;
+  tp: number | null;
+  risk_reward: number;
+  pnl_usd: number | null;
+  pnl_r: number | null;
+  sl_usd: number | null;
+  entry_reason: string;
+  invalidation: string;
+  aba_aba: AbaAbaInfo | null;
+  detail: string;
+}
+
 export interface MarketPayload {
   symbol: string;
   timeframe: string;
@@ -70,6 +94,8 @@ export interface MarketPayload {
   candle_seconds_left: number;
   base_high: number | null;
   base_low: number | null;
+  base_m5_high?: number | null;
+  base_m5_low?: number | null;
   supply_zone: ZoneLevel | null;
   demand_zone: ZoneLevel | null;
   fvg_zone: FvgLevel | null;
@@ -79,18 +105,32 @@ export interface MarketPayload {
   regime: string;
   session: string;
   h4_bias: string;
+  four_tf_label?: string;
   signal: TradeSignal;
   tp1: number | null;
   tp2: number | null;
   tp1_hit: boolean;
   aba_aba: AbaAbaInfo | null;
+  slots?: SlotState[];
 }
 
 export interface SetupStat {
   setup: string;
   name: string;
+  brain?: string;
   trades: number;
   wr: number;
+  net_r: number;
+  exp_r: number;
+}
+
+export interface BrainStat {
+  brain: "M15" | "M5";
+  name: string;
+  trades: number;
+  trades_per_day: number;
+  wr: number;
+  pf: number;
   net_r: number;
   exp_r: number;
 }
@@ -108,6 +148,7 @@ export interface TripleTrade {
   year: number;
   setup: string;
   setup_type: string;
+  brain?: string;
   direction: "BUY" | "SELL";
   timeframe: string;
   entry: number;
@@ -131,6 +172,7 @@ export interface TripleStats {
   max_drawdown_r: number;
   trades_per_day: number;
   by_setup: SetupStat[];
+  by_brain?: BrainStat[];
   by_year: YearStat[];
   trades: TripleTrade[];
 }
@@ -138,7 +180,7 @@ export interface TripleStats {
 export interface TripleBacktestReport {
   engine: string;
   date_range: string;
-  bars: { m5: number; m15: number; h1: number; h4: number };
+  bars: { m5: number; m15: number; m30?: number; h1: number; h4: number };
   full: TripleStats;
   test_20: TripleStats;
 }

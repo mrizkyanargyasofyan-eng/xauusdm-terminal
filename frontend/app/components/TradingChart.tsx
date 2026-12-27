@@ -21,6 +21,8 @@ interface TradingChartProps {
   signal: TradeSignal | null;
   tp1: number | null;
   tp2: number | null;
+  lockActive?: boolean;
+  focusLabel?: string | null;
   baseHigh: number | null;
   baseLow: number | null;
   supplyZone: ZoneLevel | null;
@@ -35,6 +37,8 @@ export default function TradingChart({
   signal,
   tp1,
   tp2,
+  lockActive = false,
+  focusLabel = null,
   baseHigh,
   baseLow,
   supplyZone,
@@ -234,6 +238,7 @@ export default function TradingChart({
     }
 
     if (signal && (signal.direction === "BUY" || signal.direction === "SELL")) {
+      const prefix = focusLabel ? `${focusLabel} ` : "";
       if (signal.entry !== null) {
         priceLinesRef.current.push(
           candleSeries.createPriceLine({
@@ -242,7 +247,7 @@ export default function TradingChart({
             lineWidth: 2,
             lineStyle: LineStyle.Solid,
             axisLabelVisible: true,
-            title: `ENTRY ${signal.direction}`,
+            title: `${prefix}ENTRY ${signal.direction}`,
           })
         );
       }
@@ -250,23 +255,23 @@ export default function TradingChart({
         priceLinesRef.current.push(
           candleSeries.createPriceLine({
             price: signal.sl,
-            color: "#f23645",
+            color: lockActive ? "#059669" : "#f23645",
             lineWidth: 2,
-            lineStyle: LineStyle.Solid,
+            lineStyle: lockActive ? LineStyle.Dashed : LineStyle.Solid,
             axisLabelVisible: true,
-            title: "SL",
+            title: lockActive ? `${prefix}LOCK +0.15R` : `${prefix}SL`,
           })
         );
       }
-      if (tp1 !== null) {
+      if (tp1 !== null && !lockActive) {
         priceLinesRef.current.push(
           candleSeries.createPriceLine({
             price: tp1,
-            color: "#089981",
+            color: "#d97706",
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
             axisLabelVisible: true,
-            title: "TP1 (1:1)",
+            title: `${prefix}Lock @ +0.60R`,
           })
         );
       }
@@ -278,7 +283,7 @@ export default function TradingChart({
             lineWidth: 2,
             lineStyle: LineStyle.Solid,
             axisLabelVisible: true,
-            title: "TP (1:1.2)",
+            title: `${prefix}TP (1:${signal.risk_reward ?? 2.5})`,
           })
         );
       }
@@ -288,7 +293,7 @@ export default function TradingChart({
       chartRef.current.timeScale().fitContent();
       hasFittedRef.current = true;
     }
-  }, [candles, ema20, ema50, signal, tp1, tp2, baseHigh, baseLow, supplyZone, demandZone, fvgZone]);
+  }, [candles, ema20, ema50, signal, tp1, tp2, lockActive, focusLabel, baseHigh, baseLow, supplyZone, demandZone, fvgZone]);
 
   return (
     <div className="w-full rounded-xl overflow-hidden border border-slate-200 bg-white">
