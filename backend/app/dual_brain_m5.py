@@ -18,9 +18,11 @@ import pandas as pd
 M5_SETUP_NAMES = {
     "N1": "N1: Base Break (M5)",
     "N2": "N2: Pola N Pullback (M5)",
-    "N3": "N3: SNR H1/H4 Bounce (M5)",
+    "N3": "N3: SNR Multi-TF Anchor (M5)",
     "N4": "N4: Sweep + MSS + Retest (M5)",
 }
+
+TF_RANK_NAMES = {1: "M5", 2: "M15", 3: "M30", 4: "H1", 5: "H4"}
 
 
 def _atr14(df: pd.DataFrame) -> pd.Series:
@@ -61,16 +63,30 @@ def _get_pivots_causal(hi: np.ndarray, lo: np.ndarray, k: int = 3) -> tuple[list
     return ph, pl
 
 
-def _build_htf_pivs(df_h1: pd.DataFrame, df_h4: pd.DataFrame) -> list[tuple[pd.Timestamp, int, float]]:
-    pivs: list[tuple[pd.Timestamp, int, float]] = []
-    for df_src, k, sh in ((df_h1, 3, 1), (df_h4, 3, 4)):
+def _build_mtf_pivs(
+    df_m5: pd.DataFrame,
+    df_m15: pd.DataFrame,
+    df_m30: pd.DataFrame,
+    df_h1: pd.DataFrame,
+    df_h4: pd.DataFrame,
+) -> list[tuple[pd.Timestamp, int, float, int]]:
+    """Causal multi-TF pivots (avail_ts, kind +1/-1, price, tf_rank: 1=M5..5=H4)."""
+    pivs: list[tuple[pd.Timestamp, int, float, int]] = []
+    sources = (
+        (df_m5, 1, 3, pd.Timedelta(minutes=5)),
+        (df_m15, 2, 3, pd.Timedelta(minutes=15)),
+        (df_m30, 3, 3, pd.Timedelta(minutes=30)),
+        (df_h1, 4, 3, pd.Timedelta(hours=1)),
+        (df_h4, 5, 3, pd.Timedelta(hours=4)),
+    )
+    for df_src, rk, k, td in sources:
         if df_src.empty:
             continue
         ph, pl = _get_pivots_causal(df_src["high"].values, df_src["low"].values, k)
         for ci, _pi, p in ph:
-            pivs.append((df_src.index[ci] + pd.Timedelta(hours=sh), -1, p))
+            pivs.append((df_src.index[ci] + td, -1, p, rk))
         for ci, _pi, p in pl:
-            pivs.append((df_src.index[ci] + pd.Timedelta(hours=sh), 1, p))
+            pivs.append((df_src.index[ci] + td, 1, p, rk))
     pivs.sort(key=lambda x: x[0])
     return pivs
 
@@ -138,9 +154,10 @@ def backtest_m5_brain(
     if df_m5_raw.empty or df_m15_raw.empty or df_m30_raw.empty or df_h1_raw.empty or df_h4_raw.empty:
         return []
 
-    htf_pivs = _build_htf_pivs(df_h1_raw, df_h4_raw)
+    mtf_pivs = _build_mtf_pivs(df_m5_raw, df_m15_raw, df_m30_raw, df_h1_raw, df_h4_raw)
     d = df_m5_raw.copy()
     d["atr"] = _atr14(d).clip(lower=0.2)
+    d["atr15"] = _atr14(df_m15_raw).shift(1).reindex(d.index, method="ffill").bfill()
     d["e20"] = _ema(d["close"], 20)
     d["e50"] = _ema(d["close"], 50)
     if "spread" not in d.columns:
@@ -161,7 +178,7 @@ def backtest_m5_brain(
     d["liq_l"] = m15_sl.reindex(d.index, method="ffill").bfill()
 
     op, hi, lo, cl = d["open"].values, d["high"].values, d["low"].values, d["close"].values
-    atr, spr = d["atr"].values, d["spread"].values
+    atr, atr15, spr = d["atr"].values, d["atr15"].values, d["spread"].values
     e20, e50 = d["e20"].values, d["e50"].values
     h4b, h1b, h1s = d["h4_b"].values, d["h1_b"].values, d["h1_strict"].values
     m30b, m15b = d["m30_b"].values, d["m15_b"].values
@@ -169,9 +186,9 @@ def backtest_m5_brain(
     idxs = d.index
     n = len(d)
 
-    htf_ptr = 0
-    htf_s: list[tuple[pd.Timestamp, float]] = []
-    htf_r: list[tuple[pd.Timestamp, float]] = []
+    piv_ptr = 0
+    s_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
+    r_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
     free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
     busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
     sweep_state: dict[str, Any] | None = None
@@ -229,18 +246,17 @@ def backtest_m5_brain(
         ts = idxs[i]
         sp = float(spr[i])
         a = float(atr[i])
-        while htf_ptr < len(htf_pivs) and htf_pivs[htf_ptr][0] <= ts:
-            pt, kd, lv = htf_pivs[htf_ptr]
-            if kd == 1:
-                htf_s.append((pt, lv))
-            else:
-                htf_r.append((pt, lv))
-            htf_ptr += 1
-        cut = ts - pd.Timedelta(days=14)
-        if len(htf_s) > 30:
-            htf_s = [x for x in htf_s if x[0] >= cut][-20:]
-        if len(htf_r) > 30:
-            htf_r = [x for x in htf_r if x[0] >= cut][-20:]
+        while piv_ptr < len(mtf_pivs) and mtf_pivs[piv_ptr][0] <= ts:
+            pt, kd, lv, rk = mtf_pivs[piv_ptr]
+            (s_by_rk if kd == 1 else r_by_rk)[rk].append((pt, lv, rk))
+            piv_ptr += 1
+        if i % 200 == 0:
+            for rk, days in ((1, 3), (2, 7), (3, 16), (4, 16), (5, 16)):
+                cut = ts - pd.Timedelta(days=days)
+                if len(s_by_rk[rk]) > 25:
+                    s_by_rk[rk] = [x for x in s_by_rk[rk] if x[0] >= cut][-25:]
+                if len(r_by_rk[rk]) > 25:
+                    r_by_rk[rk] = [x for x in r_by_rk[rk] if x[0] >= cut][-25:]
 
         rng = max(hi[i] - lo[i], 1e-6)
         br = abs(cl[i] - op[i]) / rng
@@ -313,19 +329,41 @@ def backtest_m5_brain(
             elif hb == -1 and e20[i] < e50[i] and cl[i] < op[i] and any(hi[k] >= e20[k] - 0.15 * a for k in range(i - 4, i)) and cl[i] < np.min(lo[i - 3 : i]):
                 try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF", cd=5)
 
-        # N3: SNR H1/H4 Bounce (M5)
-        if br >= 0.45:
+        # N3: SNR Multi-TF Anchor (M5 + M15/M30/H1/H4 confluence, anchored to HIGHEST TF price, break 2-candle)
+        if br >= 0.55 and (
+            (hb == 1 and cl[i] > op[i] and cl[i] > max(hi[i - 1], hi[i - 2]))
+            or (hb == -1 and cl[i] < op[i] and cl[i] < min(lo[i - 1], lo[i - 2]))
+        ):
             tol = max(0.8 * a, 1.5)
-            if hb == 1:
-                for _, lv in reversed(htf_s[-15:]):
-                    if lv - tol <= lo[i] <= lv + tol and cl[i] > lv and cl[i] > op[i]:
-                        try_emit("N3", i, 1, min(lo[i], lv) - 0.35 * a - sp, f"Pantulan Support H1/H4 {lv:.2f} searah 4-TF")
+            conf_r = max(1.2 * float(atr15[i]), 2.5)
+            age_cut = ts - pd.Timedelta(days=10)
+            m5_cut = ts - pd.Timedelta(days=3)
+            pool = s_by_rk if hb == 1 else r_by_rk
+            m5_lvls = [x[1] for x in pool[1][-20:] if x[0] >= m5_cut]
+            anchor_rk = None
+            anchor_lv = None
+            for rk in (5, 4, 3, 2):
+                for pt, lv, _ in reversed(pool[rk][-20:]):
+                    if pt < age_cut:
                         break
-            else:
-                for _, lv in reversed(htf_r[-15:]):
-                    if lv - tol <= hi[i] <= lv + tol and cl[i] < lv and cl[i] < op[i]:
-                        try_emit("N3", i, -1, max(hi[i], lv) + 0.35 * a + sp, f"Pantulan Resistance H1/H4 {lv:.2f} searah 4-TF")
+                    touched = (hb == 1 and lv - tol <= lo[i] <= lv + tol and cl[i] > lv) or (
+                        hb == -1 and lv - tol <= hi[i] <= lv + tol and cl[i] < lv
+                    )
+                    if touched:
+                        anchor_rk, anchor_lv = rk, lv
                         break
+                if anchor_lv is not None:
+                    break
+            if anchor_lv is not None and anchor_rk is not None and any(abs(ml - anchor_lv) <= conf_r for ml in m5_lvls):
+                tf_lbl = TF_RANK_NAMES[anchor_rk]
+                sl_p = (min(lo[i], anchor_lv) - 0.35 * a - sp) if hb == 1 else (max(hi[i], anchor_lv) + 0.35 * a + sp)
+                try_emit(
+                    "N3",
+                    i,
+                    hb,
+                    sl_p,
+                    f"Pantulan {'Support' if hb==1 else 'Resistance'} kuat {tf_lbl} {anchor_lv:.2f} (konfluensi M5, ikut harga {tf_lbl}) searah 4-TF, break 2-candle",
+                )
 
     return trades
 
@@ -392,12 +430,28 @@ def evaluate_m5_brain_live(
     bh_now = float(np.max(hi5[i_last - 7 : i_last + 1]))
     bl_now = float(np.min(lo5[i_last - 7 : i_last + 1]))
 
-    # Causal H1/H4 SNR levels
-    htf_pivs = _build_htf_pivs(df_h1_raw.iloc[-180:], df_h4_raw.iloc[-120:])
-    htf_s = [lv for pt, kd, lv in htf_pivs if pt <= ts and kd == 1][-15:]
-    htf_r = [lv for pt, kd, lv in htf_pivs if pt <= ts and kd == -1][-15:]
-    near_sup = max([lv for lv in htf_s if lv <= price + 1.5], default=htf_s[-1] if htf_s else None)
-    near_res = min([lv for lv in htf_r if lv >= price - 1.5], default=htf_r[-1] if htf_r else None)
+    # Causal multi-TF SNR levels (M5 confluence anchored to highest TF: H4 > H1 > M30 > M15)
+    a15_live = float(_atr14(df_m15_raw.iloc[-120:]).iloc[-2]) if len(df_m15_raw) >= 2 else max(a5 * 1.6, 0.5)
+    mtf_pivs_live = _build_mtf_pivs(
+        d5,
+        df_m15_raw.iloc[-180:],
+        df_m30_raw.iloc[-180:],
+        df_h1_raw.iloc[-180:],
+        df_h4_raw.iloc[-120:],
+    )
+    s_live_rk: dict[int, list[float]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
+    r_live_rk: dict[int, list[float]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
+    m5_cut_live = ts - pd.Timedelta(days=3)
+    htf_cut_live = ts - pd.Timedelta(days=10)
+    for pt, kd, lv, rk in mtf_pivs_live:
+        if pt > ts:
+            continue
+        if (rk == 1 and pt < m5_cut_live) or (rk >= 2 and pt < htf_cut_live):
+            continue
+        (s_live_rk if kd == 1 else r_live_rk)[rk].append(lv)
+    for rk in (1, 2, 3, 4, 5):
+        s_live_rk[rk] = s_live_rk[rk][-20:]
+        r_live_rk[rk] = r_live_rk[rk][-20:]
 
     out: dict[str, dict[str, Any]] = {}
 
@@ -494,7 +548,7 @@ def evaluate_m5_brain_live(
                 n2_detail = f"EMA20/50 M5 belum searah 4-TF {_lbl(d_dir)}"
     out["N2"] = {"triggered": n2_trig, "aba": n2_aba, "detail": n2_detail}
 
-    # --- N3: SNR H1/H4 Bounce (M5) ---
+    # --- N3: SNR Multi-TF Anchor (M5 + M15/M30/H1/H4 confluence, anchored to highest TF price) ---
     n3_trig = None
     n3_aba = None
     n3_detail = ""
@@ -505,39 +559,61 @@ def evaluate_m5_brain_live(
     else:
         d_dir = h4_b
         tol = max(0.8 * a5, 1.5)
-        lvls = htf_s if d_dir == 1 else htf_r
-        hit_lv = None
-        if br5 >= 0.45:
-            for lv in reversed(lvls):
-                if (d_dir == 1 and lv - tol <= float(r5["low"]) <= lv + tol and float(r5["close"]) > lv and float(r5["close"]) > float(r5["open"])) or (
-                    d_dir == -1 and lv - tol <= float(r5["high"]) <= lv + tol and float(r5["close"]) < lv and float(r5["close"]) < float(r5["open"])
-                ):
-                    hit_lv = lv
+        conf_r = max(1.2 * a15_live, 2.5)
+        rk_map = s_live_rk if d_dir == 1 else r_live_rk
+        m5_lvls = rk_map[1]
+        brk_prev2 = (float(r5["close"]) > float(r5["open"]) and float(r5["close"]) > max(hi5[i_last - 1], hi5[i_last - 2])) if d_dir == 1 else (
+            float(r5["close"]) < float(r5["open"]) and float(r5["close"]) < min(lo5[i_last - 1], lo5[i_last - 2])
+        )
+        anchor_rk = None
+        anchor_lv = None
+        if br5 >= 0.55 and brk_prev2:
+            for rk in (5, 4, 3, 2):
+                for lv in reversed(rk_map[rk]):
+                    touched = (d_dir == 1 and lv - tol <= float(r5["low"]) <= lv + tol and float(r5["close"]) > lv) or (
+                        d_dir == -1 and lv - tol <= float(r5["high"]) <= lv + tol and float(r5["close"]) < lv
+                    )
+                    if touched:
+                        anchor_rk, anchor_lv = rk, lv
+                        break
+                if anchor_lv is not None:
                     break
-        if hit_lv is not None:
-            sl_p = (min(float(r5["low"]), hit_lv) - 0.35 * a5 - sp) if d_dir == 1 else (max(float(r5["high"]), hit_lv) + 0.35 * a5 + sp)
-            risk = d_dir * (price - sl_p)
-            if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+        if anchor_lv is not None and anchor_rk is not None and any(abs(ml - anchor_lv) <= conf_r for ml in m5_lvls):
+            tf_lbl = TF_RANK_NAMES[anchor_rk]
+            sl_p = (min(float(r5["low"]), anchor_lv) - 0.35 * a5 - sp) if d_dir == 1 else (max(float(r5["high"]), anchor_lv) + 0.35 * a5 + sp)
+            risk_raw = d_dir * (price - sl_p)
+            if risk_raw >= 2.0 and risk_raw <= 5.0 * a5 and (sp + slippage) / risk_raw <= max_cost_r:
                 n3_trig = {
                     "setup": "N3", "dir": d_dir, "entry": price, "sl": sl_p,
-                    "tp2": price + d_dir * tp_rr * risk,
-                    "entry_reason": f"Pantulan {'Support' if d_dir==1 else 'Resistance'} H1/H4 {hit_lv:.2f} di M5 searah 4-TF {_lbl(d_dir)}.",
-                    "invalidation": f"SL di luar zona SNR {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
+                    "tp2": price + d_dir * tp_rr * risk_raw,
+                    "entry_reason": f"Pantulan {'Support' if d_dir==1 else 'Resistance'} kuat {tf_lbl} {anchor_lv:.2f} (konfluensi M5, ikut harga {tf_lbl}) searah 4-TF, break 2-candle.",
+                    "invalidation": f"SL di luar zona {tf_lbl} {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
                 }
-                n3_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} SNR {hit_lv:.2f} (4-TF)"
+                n3_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} SNR kuat {tf_lbl} {anchor_lv:.2f} (M5+{tf_lbl})"
         if n3_trig is None:
-            tl = near_sup if d_dir == 1 else near_res
-            tl_txt = f"{tl:.2f}" if tl is not None else "--"
-            n3_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} SNR H1/H4 @{tl_txt} (4-TF {_lbl(d_dir)})"
-            if tl is not None:
+            # Find nearest confluent HTF zone (anchored to highest TF) ahead of/around current price
+            cand_zones: list[tuple[int, float]] = []
+            for rk in (5, 4, 3, 2):
+                for lv in rk_map[rk]:
+                    if not any(abs(ml - lv) <= conf_r for ml in m5_lvls):
+                        continue
+                    if (d_dir == 1 and lv <= price + tol) or (d_dir == -1 and lv >= price - tol):
+                        cand_zones.append((rk, lv))
+            if cand_zones:
+                # Pick closest to price; break ties in favor of higher TF rank
+                best_rk, best_lv = min(cand_zones, key=lambda x: (abs(price - x[1]), -x[0]))
+                tf_lbl = TF_RANK_NAMES[best_rk]
+                n3_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} SNR {tf_lbl} @{best_lv:.2f} (M5+{tf_lbl}, ikut harga {tf_lbl})"
                 n3_aba = {
                     "setup": "N3", "name": M5_SETUP_NAMES["N3"],
                     "direction": "BUY" if d_dir == 1 else "SELL",
-                    "zone": f"{'Support' if d_dir==1 else 'Resistance'} H1/H4 {tl_txt} (±${tol:.2f})",
-                    "reason": f"Harga mengarah ke SNR H1/H4 searah tren 4-TF {_lbl(d_dir)}.",
-                    "trigger": f"Entry saat M5 menyentuh zona & close memantul {'BUY' if d_dir==1 else 'SELL'} (body ≥ 45%, biaya ≤ 5%).",
-                    "invalidation": f"BATAL jika M5 close tembus zona atau tren 4-TF berubah.",
+                    "zone": f"{'Support' if d_dir==1 else 'Resistance'} {tf_lbl} {best_lv:.2f} (±${tol:.2f} • M5+{tf_lbl})",
+                    "reason": f"Zona kuat hasil irisan M5 & {tf_lbl}; harga entry diikutkan ke {tf_lbl} ({best_lv:.2f}) searah 4-TF {_lbl(d_dir)}.",
+                    "trigger": f"Entry saat M5 menyentuh zona {tf_lbl} & close memantul tembus 2 candle sebelumnya (body ≥ 55%, biaya ≤ 5%).",
+                    "invalidation": f"BATAL jika M5 close menembus keluar zona {tf_lbl} atau tren 4-TF berubah.",
                 }
+            else:
+                n3_detail = f"Menunggu zona konfluensi M5 + M15/M30/H1/H4 searah 4-TF {_lbl(d_dir)}"
     out["N3"] = {"triggered": n3_trig, "aba": n3_aba, "detail": n3_detail}
 
     # --- N4: Sweep + MSS + Retest (M5, H1 strict + M15 aligned) ---
