@@ -15,14 +15,20 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .scalping_m5 import _atr14
-
 M5_SETUP_NAMES = {
     "N1": "N1: Base Break (M5)",
     "N2": "N2: Pola N Pullback (M5)",
     "N3": "N3: SNR H1/H4 Bounce (M5)",
     "N4": "N4: Sweep + MSS + Retest (M5)",
 }
+
+
+def _atr14(df: pd.DataFrame) -> pd.Series:
+    """Wilder RMA ATR(14) matching compare_3_finalists.py & backtest_metode3.py."""
+    hi, lo, cl = df["high"], df["low"], df["close"]
+    pc = cl.shift(1)
+    tr = pd.concat([(hi - lo), (hi - pc).abs(), (lo - pc).abs()], axis=1).max(axis=1)
+    return tr.ewm(alpha=1 / 14, adjust=False).mean().clip(lower=0.2)
 
 
 def _ema(s: pd.Series, span: int) -> pd.Series:
@@ -167,21 +173,27 @@ def backtest_m5_brain(
     htf_s: list[tuple[pd.Timestamp, float]] = []
     htf_r: list[tuple[pd.Timestamp, float]] = []
     free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
+    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
     sweep_state: dict[str, Any] | None = None
     retest_state: dict[str, Any] | None = None
     trades: list[dict[str, Any]] = []
 
-    def try_emit(sid: str, i: int, d_dir: int, sl_p: float, reason: str, mb: int = max_bars) -> bool:
-        if i <= free_slot[sid]:
+    def try_emit(sid: str, i: int, d_dir: int, sl_p: float, reason: str, mb: int = max_bars, cd: int = 6) -> bool:
+        if i <= busy_cd[sid]:
             return False
         ts = idxs[i]
         sp = float(spr[i])
         eb = float(op[i + 1])
+        if sid in ("N1", "N2", "N3"):
+            risk_raw = d_dir * (eb - sl_p)
+            if risk_raw <= 0 or risk_raw > 5.0 * float(atr[i]) or risk_raw < 2.0:
+                return False
+            busy_cd[sid] = i + cd
+        if i <= free_slot[sid]:
+            return False
         entry = eb + d_dir * slippage
         risk = d_dir * (entry - sl_p)
         if risk <= 0:
-            return False
-        if sid in ("N1", "N2", "N3") and (risk > 5.0 * float(atr[i]) or risk < 2.0):
             return False
         cr = (sp + slippage) / risk
         if cr > max_cost_r:
@@ -297,9 +309,9 @@ def backtest_m5_brain(
         # N2: Pola N Pullback (M5)
         if br >= 0.50 and rng >= 0.55 * a:
             if hb == 1 and e20[i] > e50[i] and cl[i] > op[i] and any(lo[k] <= e20[k] + 0.15 * a for k in range(i - 4, i)) and cl[i] > np.max(hi[i - 3 : i]):
-                try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF")
+                try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF", cd=5)
             elif hb == -1 and e20[i] < e50[i] and cl[i] < op[i] and any(hi[k] >= e20[k] - 0.15 * a for k in range(i - 4, i)) and cl[i] < np.min(lo[i - 3 : i]):
-                try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF")
+                try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF", cd=5)
 
         # N3: SNR H1/H4 Bounce (M5)
         if br >= 0.45:
