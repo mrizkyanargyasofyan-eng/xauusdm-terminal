@@ -185,7 +185,6 @@ export default function Home() {
 
   const isHighSpread =
     data?.spread != null && data?.max_spread != null && data.spread > (activeBrain === "M5" ? 0.3 : data.max_spread);
-  const m3ActiveNow = data?.session !== "LATE_NY";
   const activeStats = activeTab === "live" ? liveStats : (report?.full ?? null);
 
   const handleSelectSlot = (slot: SlotState) => {
@@ -254,14 +253,8 @@ export default function Home() {
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
                       Otak 2 M5: {m5RunCnt}R/{m5AbaCnt}A
                     </span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                        m3ActiveNow
-                          ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                          : "bg-slate-100 text-slate-500 border-slate-200"
-                      }`}
-                    >
-                      M3: {m3ActiveNow ? "ON" : "OFF"}
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border bg-indigo-50 text-indigo-700 border-indigo-200">
+                      M3: 24J
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">
                       Spread: ${data.spread?.toFixed(2)}

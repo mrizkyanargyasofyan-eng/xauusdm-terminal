@@ -1,8 +1,8 @@
 """
 Dual-Brain XAUUSDm Engine (v7.0):
   Otak 1 — M15 (M1, M3, M4) [entry logic unchanged]:
-    - M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, cost_r <= 5%)
-    - M3: FVG Pullback (M15, gap >= 0.70 ATR, MS aligned, Sel-Jum 00-17 UTC)
+    - M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, body >= 55%, cost_r <= 5%)
+    - M3: FVG Pullback (M15, gap >= 0.70 ATR, MS aligned, 24 jam termasuk Senin)
     - M4: SNR Bounce H4 (dalam pengembangan, 24 jam, SL $12, maks jarak $2.00)
   Otak 2 — M5 (N1, N2, N3, N4) [standalone in dual_brain_m5.py]:
     - N1: Base Break (M5, 4-TF aligned, cost_r <= 5%)
@@ -172,9 +172,9 @@ class TripleConfig:
     m1_hour_start: int = 0       # 24 jam penuh (tanpa BLOCK)
     m1_hour_end: int = 24
     m1_max_cost_r: float = 0.05  # Filter biaya spread+slippage <= 5% SL
-    m3_hour_start: int = 0       # 07:00-00:00 WIB (tanpa LATE_NY)
-    m3_hour_end: int = 17
-    m3_skip_monday: bool = True
+    m3_hour_start: int = 0       # 24 jam penuh (termasuk LATE_NY)
+    m3_hour_end: int = 24
+    m3_skip_monday: bool = False
     m3_require_ms: bool = True
     m3_max_risk_atr: float = 2.4
     m3_max_cost_r: float = 0.11
@@ -185,7 +185,7 @@ class TripleConfig:
     slippage: float = 0.10
     # M1 params
     m1_base_bars: int = 8
-    m1_body_ratio: float = 0.65
+    m1_body_ratio: float = 0.55
     m1_rr: float = 2.5
     # M4 (SNR Bounce searah H4 dalam pengembangan) params
     m4_enabled: bool = True
@@ -425,12 +425,12 @@ def backtest_triple_edge(
                                 "outcome": out_str,
                                 "win": w,
                                 "pnl_r": round(pnl_r, 3),
-                                "entry_reason": f"Break Base M15 {bl:.2f}–{bh:.2f} searah H4, body {br*100:.0f}% (≥65%), biaya ≤5%",
+                                "entry_reason": f"Break Base M15 {bl:.2f}–{bh:.2f} searah H4, body {br*100:.0f}% (≥55%), biaya ≤5%",
                             }
                         )
                         busy_m1 = exit_i
 
-        # M3: FVG Pullback (Sel-Jum 00-17 UTC, gap >= 0.70 ATR, MS aligned, SL <= 2.4 ATR, cost_r <= 11%, TP 1:2.5 + Lock)
+        # M3: FVG Pullback (24 jam + Senin, gap >= 0.70 ATR, MS aligned, SL <= 2.4 ATR, cost_r <= 11%, TP 1:2.5 + Lock)
         kept = []
         trig = False
         for d, top, bot, cidx in active_fvgs:
@@ -955,7 +955,7 @@ class LiveTripleTracker:
                                     "dir": d15, "entry": price, "sl": sl_p,
                                     "tp2": price + d15 * self.cfg.m1_rr * risk,
                                     "invalidation": f"SL di luar base {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
-                                    "entry_reason": f"Break Base M15 {bl_prev:.2f}–{bh_prev:.2f} searah H4 {h4_txt}, body {br15*100:.0f}% (≥65%), biaya ≤5%.",
+                                    "entry_reason": f"Break Base M15 {bl_prev:.2f}–{bh_prev:.2f} searah H4 {h4_txt}, body {br15*100:.0f}% (≥55%), biaya ≤5%.",
                                 },
                                 self.cfg.m1_rr,
                                 "15m",
@@ -973,7 +973,7 @@ class LiveTripleTracker:
                             "direction": "BUY" if d15 == 1 else "SELL",
                             "zone": f"Base M15 {bl_now:.2f}–{bh_now:.2f}",
                             "reason": f"Arah H4 {h4_txt} & EMA M15 searah; menunggu breakout konsolidasi (Base) dengan biaya spread ≤ 5%.",
-                            "trigger": f"Entry jika M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 65%, TP 1:2.5, Lock +0.60R→+0.15R).",
+                            "trigger": f"Entry jika M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 55%, TP 1:2.5, Lock +0.60R→+0.15R).",
                             "invalidation": f"BATAL jika M15 close menembus luar base ({'<' if d15==1 else '>'} {inv_lvl:.2f}) atau tren H4 berubah.",
                         }
                     else:
