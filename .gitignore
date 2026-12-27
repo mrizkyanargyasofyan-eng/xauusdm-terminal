@@ -3,6 +3,8 @@ backend/.venv/
 **/__pycache__/
 *.py[cod]
 backend/*.pkl
+backend/data/*.json
+backend/data/*.tmp
 
 # Node / Next.js
 frontend/node_modules/

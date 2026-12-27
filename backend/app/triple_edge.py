@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,10 @@ from .dual_brain_m5 import M5_SETUP_NAMES, backtest_m5_brain, evaluate_m5_brain_
 from .scalping_m5 import _atr14, compute_h4_bias_series
 from .strategy import MethodCheck, TradeSignal
 
-LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_trades.json"
+LIVE_DATA_DIR = Path(os.getenv("LIVE_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
+LIVE_TRADES_PATH = LIVE_DATA_DIR / "live_trades.json"
+LEGACY_LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "live_trades.json"
+RUNNING_SLOTS_PATH = LIVE_DATA_DIR / "running_slots.json"
 
 M15_SETUP_IDS = ("M1", "M3", "M4")
 M5_SETUP_IDS = ("N1", "N2", "N3", "N4")
@@ -57,8 +61,26 @@ BRAIN_LABELS = {
 }
 
 
+def _write_json_atomic(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+    os.replace(tmp, path)
+
+
 def _read_live_trades() -> list[dict[str, Any]]:
     if not LIVE_TRADES_PATH.exists():
+        # One-time safe migration from legacy models/live_trades.json if present
+        if LEGACY_LIVE_TRADES_PATH.exists():
+            try:
+                with open(LEGACY_LIVE_TRADES_PATH, "r", encoding="utf-8") as fh:
+                    legacy = json.load(fh)
+                if isinstance(legacy, list) and legacy:
+                    _write_json_atomic(LIVE_TRADES_PATH, legacy)
+                    return legacy
+            except Exception:
+                pass
         return []
     try:
         with open(LIVE_TRADES_PATH, "r", encoding="utf-8") as fh:
@@ -71,15 +93,36 @@ def _read_live_trades() -> list[dict[str, Any]]:
 def _append_live_trade(record: dict[str, Any]) -> None:
     trades = _read_live_trades()
     trades.append(record)
-    LIVE_TRADES_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(LIVE_TRADES_PATH, "w", encoding="utf-8") as fh:
-        json.dump(trades, fh, indent=2)
+    _write_json_atomic(LIVE_TRADES_PATH, trades)
 
 
 def clear_live_trades() -> None:
-    LIVE_TRADES_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(LIVE_TRADES_PATH, "w", encoding="utf-8") as fh:
-        json.dump([], fh, indent=2)
+    _write_json_atomic(LIVE_TRADES_PATH, [])
+
+
+def _load_running_slots() -> dict[str, dict[str, Any] | None]:
+    empty: dict[str, dict[str, Any] | None] = {sid: None for sid in ALL_SETUP_IDS}
+    if not RUNNING_SLOTS_PATH.exists():
+        return empty
+    try:
+        with open(RUNNING_SLOTS_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            return empty
+        for sid in ALL_SETUP_IDS:
+            val = data.get(sid)
+            if isinstance(val, dict) and {"dir", "entry", "sl", "cur_sl", "risk", "tp2"}.issubset(val.keys()):
+                empty[sid] = val
+        return empty
+    except Exception:
+        return empty
+
+
+def _save_running_slots(slots: dict[str, dict[str, Any] | None]) -> None:
+    try:
+        _write_json_atomic(RUNNING_SLOTS_PATH, slots)
+    except Exception:
+        pass
 
 
 def get_live_trades_stats() -> dict[str, Any]:
@@ -666,11 +709,12 @@ class LiveTripleTracker:
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
-        self._slots: dict[str, dict[str, Any] | None] = {sid: None for sid in ALL_SETUP_IDS}
+        self._slots: dict[str, dict[str, Any] | None] = _load_running_slots()
         self._last_msgs: dict[str, str] = {}
 
     def reset_running(self) -> None:
         self._slots = {sid: None for sid in ALL_SETUP_IDS}
+        _save_running_slots(self._slots)
 
     def _open_slot(self, sid: str, trig: dict[str, Any], rr: float, tf: str) -> None:
         d = int(trig["dir"])
@@ -697,6 +741,7 @@ class LiveTripleTracker:
             "invalidation": trig.get("invalidation", ""),
             "entry_reason": trig.get("entry_reason", ""),
         }
+        _save_running_slots(self._slots)
 
     def _update_running_slot(self, sid: str, price: float, ts_year: int, iso: str) -> None:
         r = self._slots[sid]
@@ -717,6 +762,7 @@ class LiveTripleTracker:
             self._last_msgs[sid] = (
                 f"{sid} LOCKED! Profit terkunci di {r['lock_price']:.2f} (+{r['lock_val_r']:.2f}R)."
             )
+            _save_running_slots(self._slots)
 
         if closed_outcome is not None:
             exit_p = r["tp2"] if closed_outcome == "WIN_TP" else r["cur_sl"]
@@ -745,6 +791,7 @@ class LiveTripleTracker:
             lbl_out = "TP HIT!" if closed_outcome == "WIN_TP" else ("PROFIT LOCK (+0.15R)" if closed_outcome == "WIN_LOCK" else "STOP LOSS.")
             self._last_msgs[sid] = f"{sid} {'BUY' if d==1 else 'SELL'} selesai otomatis: {lbl_out}"
             self._slots[sid] = None
+            _save_running_slots(self._slots)
 
     def _serialize_slot(
         self,
