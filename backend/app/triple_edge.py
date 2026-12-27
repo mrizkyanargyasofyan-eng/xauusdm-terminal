@@ -3,7 +3,7 @@ Dual-Brain XAUUSDm Engine (v7.0):
   Otak 1 — M15 (M1, M3, M4) [entry logic unchanged]:
     - M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, body >= 55%, cost_r <= 5%)
     - M3: FVG Pullback (M15, gap >= 0.70 ATR, MS aligned, 24 jam termasuk Senin)
-    - M4: SNR Bounce H4 (dalam pengembangan, 24 jam, SL $12, maks jarak $2.00)
+    - M4: SNR Bounce H4 (24 jam, SL $12, maks jarak $2.00)
   Otak 2 — M5 (N1, N2, N3, N4) [standalone in dual_brain_m5.py]:
     - N1: Base Break (M5, 4-TF aligned, cost_r <= 5%)
     - N2: Pola N Pullback (M5, 4-TF aligned, cost_r <= 5%)
@@ -37,7 +37,7 @@ ALL_SETUP_IDS = M15_SETUP_IDS + M5_SETUP_IDS
 SETUP_NAMES = {
     "M1": "M1: Momentum Break Base (M15)",
     "M3": "M3: FVG Pullback (M15)",
-    "M4": "M4: SNR Bounce H4 (dalam pengembangan)",
+    "M4": "M4: SNR Bounce H4",
     **M5_SETUP_NAMES,
 }
 
@@ -187,7 +187,7 @@ class TripleConfig:
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.55
     m1_rr: float = 2.5
-    # M4 (SNR Bounce searah H4 dalam pengembangan) params
+    # M4 (SNR Bounce searah H4) params
     m4_enabled: bool = True
     m4_require_h4: bool = True
     m4_tol: float = 1.50
@@ -487,7 +487,7 @@ def backtest_triple_edge(
             kept.append((d, top, bot, cidx))
         active_fvgs = kept
 
-        # M4: SNR Bounce searah H4 (dalam pengembangan, 24 jam, SL $12, maks jarak $2.00, TP 1:2.5 + Lock)
+        # M4: SNR Bounce searah H4 (24 jam, SL $12, maks jarak $2.00, TP 1:2.5 + Lock)
         if cfg.m4_enabled and i > busy_m4:
             d4 = 0
             hit_lvl4 = 0.0
