@@ -18,6 +18,7 @@ from .market_data import (
     fetch_xauusd_candles,
     get_current_session_label,
 )
+from .news_filter import get_news_guard
 from .triple_edge import TRIPLE_CFG, LiveTripleTracker, get_live_trades_stats
 
 _bg_task: asyncio.Task[Any] | None = None
@@ -44,7 +45,8 @@ async def _background_monitor() -> None:
                 df_m30 = apply_live_tick_to_df(df_m30, tick_price, tick_ts, "30m")
                 df_h1 = apply_live_tick_to_df(df_h1, tick_price, tick_ts, "1h")
                 df_h4 = apply_live_tick_to_df(df_h4, tick_price, tick_ts, "4h")
-            tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30)
+            ng = await asyncio.to_thread(get_news_guard)
+            tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30, news_guard=ng)
         except Exception:
             pass
         await asyncio.sleep(5.0)
@@ -108,7 +110,8 @@ def _build_payload(
         ema20_line.append({"time": ts, "value": round(float(e20_val), 3)})
         ema50_line.append({"time": ts, "value": round(float(row["ema50"]), 3)})
 
-    ev = tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30)
+    ng = get_news_guard()
+    ev = tracker.evaluate(df_m5, df_m15, df_h1, df_h4, df_m30, news_guard=ng)
 
     last_row = df_chart.iloc[-1]
     prev_row = df_chart.iloc[-2] if len(df_chart) > 1 else last_row
@@ -153,7 +156,14 @@ def _build_payload(
         "tp1_hit": ev["tp1_hit"],
         "aba_aba": ev["aba_aba"],
         "slots": ev.get("slots", []),
+        "news_guard": ev.get("news_guard"),
+        "open_monday_blocked": ev.get("open_monday_blocked", False),
     }
+
+
+@app.get("/api/news")
+def news_status() -> dict[str, Any]:
+    return get_news_guard()
 
 
 @app.get("/api/health")

@@ -431,7 +431,7 @@ def backtest_triple_edge(
         if len(active_fvgs) > 15:
             active_fvgs = [f for f in active_fvgs if i - f[3] <= cfg.m3_max_age_bars]
 
-        if sp > cfg.max_spread:
+        if sp > cfg.max_spread or dw == 6:
             continue
 
         rng = max(hi[i] - lo[i], 1e-6)
@@ -894,6 +894,7 @@ class LiveTripleTracker:
         df_h1_raw: pd.DataFrame,
         df_h4_raw: pd.DataFrame,
         df_m30_raw: pd.DataFrame | None = None,
+        news_guard: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         df15 = _attach_h4_bias(df_m15_raw.iloc[-180:], df_h4_raw.iloc[-120:], 15)
         r15 = df15.iloc[-2]  # last closed M15 candle
@@ -920,10 +921,21 @@ class LiveTripleTracker:
         ms_now = int(ms_arr[-1]) if len(ms_arr) else 0
         ms_txt = "BULL" if ms_now == 1 else ("BEAR" if ms_now == -1 else "NETRAL")
 
-        # 1) Update all active RUNNING slots first (independent per slot)
+        # 1) Update all active RUNNING slots first (always monitored, even during news / open Monday!)
         for sid in ALL_SETUP_IDS:
             if self._slots[sid] is not None:
                 self._update_running_slot(sid, price, int(ts.year), iso)
+
+        news_blocked = bool(news_guard and news_guard.get("blocked"))
+        open_monday_blocked = (dw == 6)  # Sunday UTC = Senin 05:00-07:00 WIB market open
+        entry_pause_reason: str | None = None
+        if news_blocked and news_guard and news_guard.get("active_event"):
+            ev_n = news_guard["active_event"]
+            entry_pause_reason = (
+                f"NEWS PAUSE: {ev_n['title']} ({ev_n['time_wib']}) • entry dibuka lagi {ev_n['resume_wib']}"
+            )
+        elif open_monday_blocked:
+            entry_pause_reason = "PAUSE Open Senin pagi (05:00–07:00 WIB / Minggu UTC) — hindari spread & likuiditas tipis"
 
         # M1 8-bar M15 base
         win_prev = df15.iloc[-(self.cfg.m1_base_bars + 2) : -2]
@@ -976,10 +988,18 @@ class LiveTripleTracker:
         near_sup = round(max(sup_below), 2) if sup_below else (round(sup_live[-1], 2) if sup_live else None)
         near_res = round(min(res_above), 2) if res_above else (round(res_live[-1], 2) if res_live else None)
 
-        # 2) Otak 1 (M15): M1, M3, M4 independent evaluations
+        # 2) Otak 1 (M15): M1, M3, M4 independent evaluations (skip new entries during news/Monday open)
         m1_aba: dict[str, str] | None = None
         m1_detail = ""
-        if self._slots["M1"] is None:
+        m3_aba: dict[str, str] | None = None
+        m3_detail = ""
+        m4_aba: dict[str, str] | None = None
+        m4_detail = ""
+        if entry_pause_reason is not None:
+            m1_detail = entry_pause_reason
+            m3_detail = entry_pause_reason
+            m4_detail = entry_pause_reason
+        if entry_pause_reason is None and self._slots["M1"] is None:
             if h4_b == 0:
                 m1_detail = f"H4 Bias NETRAL • Butuh searah H4 (Base {bl_now:.2f}–{bh_now:.2f})"
             elif (h4_b == 1 and e20_15 <= e50_15) or (h4_b == -1 and e20_15 >= e50_15):
@@ -1036,9 +1056,7 @@ class LiveTripleTracker:
                     else:
                         m1_detail = f"Menunggu base rapi (lebar {base_span:.2f}$, ideal {0.8*a15:.2f}–{3.2*a15:.2f}$)"
 
-        m3_aba: dict[str, str] | None = None
-        m3_detail = ""
-        if self._slots["M3"] is None:
+        if entry_pause_reason is None and self._slots["M3"] is None:
             if self.cfg.m3_skip_monday and dw == 0:
                 m3_detail = "Libur hari Senin (M1 & M4 tetap aktif 24 jam)"
             elif not (self.cfg.m3_hour_start <= hr < self.cfg.m3_hour_end):
@@ -1085,9 +1103,7 @@ class LiveTripleTracker:
                         "invalidation": f"BATAL jika M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
                     }
 
-        m4_aba: dict[str, str] | None = None
-        m4_detail = ""
-        if self._slots["M4"] is None:
+        if entry_pause_reason is None and self._slots["M4"] is None:
             if not self.cfg.m4_enabled:
                 m4_detail = "Nonaktif"
             elif sp > self.cfg.max_spread:
@@ -1138,7 +1154,7 @@ class LiveTripleTracker:
                         "invalidation": f"BATAL jika M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
                     }
 
-        # 3) Otak 2 (M5): N1, N2, N3, N4 independent evaluations
+        # 3) Otak 2 (M5): N1-N7 independent evaluations
         m5_eval: dict[str, Any] | None = None
         if df_m30_raw is not None and not df_m30_raw.empty and len(df_m5_raw) >= 120:
             m5_eval = evaluate_m5_brain_live(
@@ -1152,19 +1168,22 @@ class LiveTripleTracker:
                 max_cost_r=self.cfg.m5_max_cost_r,
                 tp_rr=self.cfg.m5_rr,
             )
-            for sid in M5_SETUP_IDS:
-                sdata = m5_eval["slots"][sid]
-                if self._slots[sid] is None and sdata["triggered"] is not None:
-                    self._open_slot(sid, sdata["triggered"], self.cfg.m5_rr, "5m")
+            if entry_pause_reason is None:
+                for sid in M5_SETUP_IDS:
+                    sdata = m5_eval["slots"][sid]
+                    if self._slots[sid] is None and sdata["triggered"] is not None:
+                        self._open_slot(sid, sdata["triggered"], self.cfg.m5_rr, "5m")
 
-        # 4) Serialize all 7 slots independently
+        # 4) Serialize all 10 slots independently
         slots_out: list[dict[str, Any]] = [
             self._serialize_slot("M1", price, m1_aba, m1_detail),
             self._serialize_slot("M3", price, m3_aba, m3_detail),
             self._serialize_slot("M4", price, m4_aba, m4_detail),
         ]
         for sid in M5_SETUP_IDS:
-            if m5_eval is not None:
+            if entry_pause_reason is not None and self._slots[sid] is None:
+                slots_out.append(self._serialize_slot(sid, price, None, entry_pause_reason))
+            elif m5_eval is not None:
                 sdata = m5_eval["slots"][sid]
                 slots_out.append(self._serialize_slot(sid, price, sdata["aba"], sdata["detail"]))
             else:
@@ -1185,6 +1204,8 @@ class LiveTripleTracker:
             "demand_zone": {"proximal": near_sup, "distal": round(near_sup - self.cfg.m4_tol, 2), "score": 1} if near_sup is not None else None,
             "fvg_zone": fvg_zone,
             "slots": slots_out,
+            "news_guard": news_guard,
+            "open_monday_blocked": open_monday_blocked,
         }
 
         checks = [

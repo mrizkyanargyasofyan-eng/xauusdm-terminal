@@ -81,6 +81,27 @@ export interface SlotState {
   detail: string;
 }
 
+export interface NewsEventInfo {
+  title: string;
+  event_ts: number;
+  time_wib: string;
+  pause_start_wib?: string;
+  resume_wib?: string;
+  minutes_to_event?: number;
+  minutes_to_resume?: number;
+  minutes_until?: number;
+}
+
+export interface NewsGuard {
+  blocked: boolean;
+  before_min: number;
+  after_min: number;
+  active_event: NewsEventInfo | null;
+  next_event: NewsEventInfo | null;
+  source_ok: boolean;
+  event_count: number;
+}
+
 export interface MarketPayload {
   symbol: string;
   timeframe: string;
@@ -112,6 +133,8 @@ export interface MarketPayload {
   tp1_hit: boolean;
   aba_aba: AbaAbaInfo | null;
   slots?: SlotState[];
+  news_guard?: NewsGuard | null;
+  open_monday_blocked?: boolean;
 }
 
 export interface SetupStat {

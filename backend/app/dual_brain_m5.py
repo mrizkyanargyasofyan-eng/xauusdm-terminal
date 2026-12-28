@@ -368,6 +368,10 @@ def backtest_m5_brain(
                         )
                         retest_state = None
 
+        # Skip Sunday UTC (Monday 05:00-07:00 WIB market open)
+        if ts.day_of_week == 6:
+            continue
+
         # Update N6 (BOS/CHoCH + OB) & N7 (DB/DT + Grab + Breaker) state machines causally on every bar
         if not np.isnan(ph5[i]):
             ob_last_sh = float(ph5[i])

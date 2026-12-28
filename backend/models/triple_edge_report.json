@@ -9,69 +9,69 @@
     "h4": 11147
   },
   "full": {
-    "total_trades": 7137,
-    "wins": 4504,
-    "losses": 2633,
-    "win_rate": 63.1,
+    "total_trades": 7081,
+    "wins": 4479,
+    "losses": 2602,
+    "win_rate": 63.3,
     "profit_factor": 1.18,
-    "net_r": 460.41,
-    "expectancy_r": 0.065,
-    "max_drawdown_r": 57.61,
-    "trades_per_day": 3.93,
+    "net_r": 476.6,
+    "expectancy_r": 0.067,
+    "max_drawdown_r": 57.72,
+    "trades_per_day": 3.9,
     "by_setup": [
       {
         "setup": "M1",
         "name": "M1: Momentum Break Base (M15)",
         "brain": "M15",
-        "trades": 339,
+        "trades": 336,
         "wr": 64.3,
-        "net_r": 48.85,
-        "exp_r": 0.144
+        "net_r": 45.93,
+        "exp_r": 0.137
       },
       {
         "setup": "M3",
         "name": "M3: FVG Pullback (M15)",
         "brain": "M15",
-        "trades": 657,
-        "wr": 63.3,
-        "net_r": 46.44,
-        "exp_r": 0.071
+        "trades": 651,
+        "wr": 63.7,
+        "net_r": 54.01,
+        "exp_r": 0.083
       },
       {
         "setup": "M4",
         "name": "M4: SNR Bounce H4",
         "brain": "M15",
-        "trades": 701,
-        "wr": 61.2,
-        "net_r": 46.44,
-        "exp_r": 0.066
+        "trades": 698,
+        "wr": 61.5,
+        "net_r": 49.49,
+        "exp_r": 0.071
       },
       {
         "setup": "N1",
         "name": "N1: Base Break (M5)",
         "brain": "M5",
-        "trades": 878,
-        "wr": 61.8,
-        "net_r": 96.44,
-        "exp_r": 0.11
+        "trades": 871,
+        "wr": 62.2,
+        "net_r": 102.53,
+        "exp_r": 0.118
       },
       {
         "setup": "N2",
         "name": "N2: Pola N Pullback (M5)",
         "brain": "M5",
-        "trades": 1380,
-        "wr": 61.9,
-        "net_r": 11.27,
-        "exp_r": 0.008
+        "trades": 1373,
+        "wr": 62.1,
+        "net_r": 17.37,
+        "exp_r": 0.013
       },
       {
         "setup": "N3",
         "name": "N3: SNR Multi-TF Anchor (M5)",
         "brain": "M5",
-        "trades": 786,
+        "trades": 782,
         "wr": 64.5,
-        "net_r": 41.79,
-        "exp_r": 0.053
+        "net_r": 42.48,
+        "exp_r": 0.054
       },
       {
         "setup": "N4",
@@ -86,94 +86,94 @@
         "setup": "N5",
         "name": "N5: Base Kecil + SNR (M5)",
         "brain": "M5",
-        "trades": 969,
-        "wr": 62.7,
-        "net_r": 46.74,
-        "exp_r": 0.048
+        "trades": 958,
+        "wr": 62.6,
+        "net_r": 44.24,
+        "exp_r": 0.046
       },
       {
         "setup": "N6",
         "name": "N6: BOS/CHoCH + OB (M5)",
         "brain": "M5",
-        "trades": 822,
-        "wr": 64.4,
-        "net_r": 53.01,
+        "trades": 810,
+        "wr": 64.3,
+        "net_r": 51.5,
         "exp_r": 0.064
       },
       {
         "setup": "N7",
         "name": "N7: DB/DT + Grab + Breaker (M5)",
         "brain": "M5",
-        "trades": 160,
-        "wr": 69.4,
-        "net_r": 32.69,
-        "exp_r": 0.204
+        "trades": 157,
+        "wr": 70.1,
+        "net_r": 32.31,
+        "exp_r": 0.206
       }
     ],
     "by_brain": [
       {
         "brain": "M15",
         "name": "Otak 1: M15 (M1/M3/M4)",
-        "trades": 1697,
+        "trades": 1685,
         "trades_per_day": 0.93,
-        "wr": 62.6,
-        "pf": 1.24,
-        "net_r": 141.73,
-        "exp_r": 0.084
+        "wr": 62.9,
+        "pf": 1.26,
+        "net_r": 149.43,
+        "exp_r": 0.089
       },
       {
         "brain": "M5",
         "name": "Otak 2: M5 (N1\u2013N7)",
-        "trades": 5440,
-        "trades_per_day": 2.99,
-        "wr": 63.3,
+        "trades": 5396,
+        "trades_per_day": 2.97,
+        "wr": 63.4,
         "pf": 1.16,
-        "net_r": 318.68,
-        "exp_r": 0.059
+        "net_r": 327.17,
+        "exp_r": 0.061
       }
     ],
     "by_year": [
       {
         "year": 2020,
-        "trades": 184,
-        "wr": 58.7,
-        "net_r": -15.68
+        "trades": 181,
+        "wr": 58.0,
+        "net_r": -16.01
       },
       {
         "year": 2021,
-        "trades": 413,
-        "wr": 55.2,
-        "net_r": -11.63
+        "trades": 409,
+        "wr": 55.5,
+        "net_r": -10.85
       },
       {
         "year": 2022,
-        "trades": 700,
-        "wr": 64.1,
-        "net_r": 57.32
+        "trades": 696,
+        "wr": 64.8,
+        "net_r": 66.02
       },
       {
         "year": 2023,
-        "trades": 563,
-        "wr": 64.3,
-        "net_r": 30.73
+        "trades": 558,
+        "wr": 64.9,
+        "net_r": 35.95
       },
       {
         "year": 2024,
-        "trades": 1107,
-        "wr": 62.1,
-        "net_r": 66.04
+        "trades": 1100,
+        "wr": 62.3,
+        "net_r": 66.15
       },
       {
         "year": 2025,
-        "trades": 2296,
-        "wr": 64.9,
-        "net_r": 215.83
+        "trades": 2275,
+        "wr": 64.8,
+        "net_r": 210.86
       },
       {
         "year": 2026,
-        "trades": 1874,
-        "wr": 63.0,
-        "net_r": 117.8
+        "trades": 1862,
+        "wr": 63.1,
+        "net_r": 124.47
       }
     ],
     "trades": [
@@ -1080,15 +1080,15 @@
     ]
   },
   "test_20": {
-    "total_trades": 1428,
-    "wins": 903,
-    "losses": 525,
-    "win_rate": 63.2,
-    "profit_factor": 1.19,
-    "net_r": 103.59,
-    "expectancy_r": 0.073,
-    "max_drawdown_r": 45.47,
-    "trades_per_day": 3.93,
+    "total_trades": 1417,
+    "wins": 898,
+    "losses": 519,
+    "win_rate": 63.4,
+    "profit_factor": 1.2,
+    "net_r": 109.23,
+    "expectancy_r": 0.077,
+    "max_drawdown_r": 45.58,
+    "trades_per_day": 3.9,
     "by_setup": [
       {
         "setup": "M1",
@@ -1103,9 +1103,9 @@
         "setup": "M3",
         "name": "M3: FVG Pullback (M15)",
         "brain": "M15",
-        "trades": 21,
-        "wr": 61.9,
-        "net_r": 2.41,
+        "trades": 20,
+        "wr": 60.0,
+        "net_r": 2.31,
         "exp_r": 0.115
       },
       {
@@ -1121,28 +1121,28 @@
         "setup": "N1",
         "name": "N1: Base Break (M5)",
         "brain": "M5",
-        "trades": 174,
-        "wr": 61.5,
-        "net_r": 28.12,
-        "exp_r": 0.162
+        "trades": 172,
+        "wr": 62.2,
+        "net_r": 30.18,
+        "exp_r": 0.175
       },
       {
         "setup": "N2",
         "name": "N2: Pola N Pullback (M5)",
         "brain": "M5",
-        "trades": 398,
-        "wr": 61.3,
-        "net_r": 3.96,
-        "exp_r": 0.01
+        "trades": 396,
+        "wr": 61.6,
+        "net_r": 6.03,
+        "exp_r": 0.015
       },
       {
         "setup": "N3",
         "name": "N3: SNR Multi-TF Anchor (M5)",
         "brain": "M5",
-        "trades": 267,
-        "wr": 64.4,
-        "net_r": 15.04,
-        "exp_r": 0.056
+        "trades": 266,
+        "wr": 63.9,
+        "net_r": 13.77,
+        "exp_r": 0.052
       },
       {
         "setup": "N4",
@@ -1157,19 +1157,19 @@
         "setup": "N5",
         "name": "N5: Base Kecil + SNR (M5)",
         "brain": "M5",
-        "trades": 183,
-        "wr": 62.3,
-        "net_r": 9.12,
-        "exp_r": 0.05
+        "trades": 181,
+        "wr": 62.4,
+        "net_r": 10.04,
+        "exp_r": 0.055
       },
       {
         "setup": "N6",
         "name": "N6: BOS/CHoCH + OB (M5)",
         "brain": "M5",
-        "trades": 254,
-        "wr": 64.2,
-        "net_r": 15.57,
-        "exp_r": 0.061
+        "trades": 251,
+        "wr": 64.5,
+        "net_r": 17.52,
+        "exp_r": 0.07
       },
       {
         "setup": "N7",
@@ -1185,30 +1185,30 @@
       {
         "brain": "M15",
         "name": "Otak 1: M15 (M1/M3/M4)",
-        "trades": 51,
+        "trades": 50,
         "trades_per_day": 0.14,
-        "wr": 70.6,
-        "pf": 1.93,
-        "net_r": 14.46,
-        "exp_r": 0.284
+        "wr": 70.0,
+        "pf": 1.92,
+        "net_r": 14.35,
+        "exp_r": 0.287
       },
       {
         "brain": "M5",
         "name": "Otak 2: M5 (N1\u2013N7)",
-        "trades": 1377,
-        "trades_per_day": 3.79,
-        "wr": 63.0,
-        "pf": 1.17,
-        "net_r": 89.13,
-        "exp_r": 0.065
+        "trades": 1367,
+        "trades_per_day": 3.76,
+        "wr": 63.1,
+        "pf": 1.18,
+        "net_r": 94.87,
+        "exp_r": 0.069
       }
     ],
     "by_year": [
       {
         "year": 2026,
-        "trades": 1428,
-        "wr": 63.2,
-        "net_r": 103.59
+        "trades": 1417,
+        "wr": 63.4,
+        "net_r": 109.22
       }
     ],
     "trades": [

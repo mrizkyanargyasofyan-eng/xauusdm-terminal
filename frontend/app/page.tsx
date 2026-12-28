@@ -294,6 +294,40 @@ export default function Home() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-4 py-4 space-y-4">
+        {data?.news_guard?.blocked && data.news_guard.active_event && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>
+                <strong>NEWS PAUSE (USD High):</strong> {data.news_guard.active_event.title} ({data.news_guard.active_event.time_wib}) • Entry baru dihentikan ({data.news_guard.active_event.pause_start_wib}–{data.news_guard.active_event.resume_wib}) — posisi RUNNING tetap dipantau.
+              </span>
+            </div>
+            <span className="font-mono font-bold text-rose-700">
+              Sisa {data.news_guard.active_event.minutes_to_resume} mnt
+            </span>
+          </div>
+        )}
+        {!data?.news_guard?.blocked && data?.news_guard?.next_event && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-[11px]">
+            <span>
+              <strong>Filter News Aktif (±30 mnt):</strong> Berita merah USD berikutnya:{" "}
+              <strong>{data.news_guard.next_event.title}</strong> ({data.news_guard.next_event.time_wib} • jeda mulai {data.news_guard.next_event.pause_start_wib})
+            </span>
+            <span className="font-mono text-sky-700">
+              ~{data.news_guard.next_event.minutes_until != null && data.news_guard.next_event.minutes_until >= 60
+                ? `${Math.floor(data.news_guard.next_event.minutes_until / 60)}j ${data.news_guard.next_event.minutes_until % 60}m`
+                : `${data.news_guard.next_event.minutes_until ?? 0} mnt`} lagi
+            </span>
+          </div>
+        )}
+        {data?.open_monday_blocked && (
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
+            <Clock className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Pause Open Senin Pagi:</strong> Sesi pembukaan market (05:00–07:00 WIB / Minggu UTC). Entry baru ditahan otomatis karena likuiditas tipis &amp; spread awal lebar.
+            </span>
+          </div>
+        )}
         {isHighSpread && (
           <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
             <ShieldAlert className="w-4 h-4 shrink-0" />
