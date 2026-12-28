@@ -36,9 +36,9 @@ function splitPipette(val: number): { main: string; pip: string } {
 }
 
 function outcomeBadgeClass(outcome: string): string {
-  if (outcome === "WIN_TP") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (outcome === "WIN_TP" || outcome === "MANUAL_WIN") return "bg-emerald-50 text-emerald-700 border-emerald-200";
   if (outcome === "WIN_LOCK") return "bg-sky-50 text-sky-700 border-sky-200";
-  if (outcome === "LOSS") return "bg-rose-50 text-rose-700 border-rose-200";
+  if (outcome === "LOSS" || outcome === "MANUAL_LOSS") return "bg-rose-50 text-rose-700 border-rose-200";
   return "bg-slate-100 text-slate-600 border-slate-200";
 }
 
@@ -46,6 +46,8 @@ function outcomeLabel(outcome: string): string {
   if (outcome === "WIN_TP") return "WIN TP";
   if (outcome === "WIN_LOCK") return "LOCK +0.15R";
   if (outcome === "LOSS") return "SL";
+  if (outcome === "MANUAL_WIN") return "TUTUP +";
+  if (outcome === "MANUAL_LOSS") return "TUTUP -";
   if (outcome === "TIME_WIN") return "TIME +";
   if (outcome === "TIME_LOSS") return "TIME -";
   return outcome;
@@ -96,6 +98,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
   const [tickUp, setTickUp] = useState<boolean>(true);
+  const [closingSlotId, setClosingSlotId] = useState<string | null>(null);
+  const [closeErr, setCloseErr] = useState<string | null>(null);
   const prevPriceRef = useRef<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -120,6 +124,29 @@ export default function Home() {
   useEffect(() => {
     fetchInitial(timeframe);
   }, [timeframe, fetchInitial]);
+
+  const handleCloseSlot = useCallback(
+    async (slotId: string) => {
+      setClosingSlotId(slotId);
+      setCloseErr(null);
+      try {
+        const res = await fetch(`${API_BASE}/api/close-slot/${encodeURIComponent(slotId)}`, {
+          method: "POST",
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          setCloseErr(body.detail || `Gagal menutup ${slotId}`);
+        } else {
+          await fetchInitial(timeframe);
+        }
+      } catch {
+        setCloseErr(`Koneksi gagal saat menutup ${slotId}`);
+      } finally {
+        setClosingSlotId(null);
+      }
+    },
+    [fetchInitial, timeframe]
+  );
 
   useEffect(() => {
     const id = setInterval(async () => {
@@ -793,13 +820,27 @@ export default function Home() {
               )}
             </div>
 
+            {closeErr && (
+              <div className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5 flex items-center justify-between">
+                <span>{closeErr}</span>
+                <button
+                  onClick={() => setCloseErr(null)}
+                  className="font-bold underline ml-2 cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            )}
+
             {/* Multiple Simultaneous RUNNING Cards */}
             {runningInActive.map((slot) => (
               <RunningSlotCard
                 key={slot.id}
                 slot={slot}
                 isFocused={focusedSlot?.id === slot.id}
+                isClosing={closingSlotId === slot.id}
                 onSelect={() => handleSelectSlot(slot)}
+                onClose={() => handleCloseSlot(slot.id)}
               />
             ))}
 
@@ -873,12 +914,17 @@ export default function Home() {
 function RunningSlotCard({
   slot,
   isFocused,
+  isClosing,
   onSelect,
+  onClose,
 }: {
   slot: SlotState;
   isFocused: boolean;
+  isClosing: boolean;
   onSelect: () => void;
+  onClose: () => void;
 }) {
+  const [confirmClose, setConfirmClose] = useState(false);
   const isBuy = slot.direction === "BUY";
   const pnlUsd = slot.pnl_usd ?? 0;
   const pnlR = slot.pnl_r ?? 0;
@@ -905,12 +951,48 @@ function RunningSlotCard({
             RUNNING {slot.direction}
           </span>
           <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
-            Otomatis TP/Lock/SL
+            Auto TP/Lock/SL
           </span>
         </div>
       </div>
 
-      <div className="text-xs font-semibold text-slate-800">{slot.name}</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-semibold text-slate-800">{slot.name}</div>
+        {confirmClose ? (
+          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              disabled={isClosing}
+              onClick={() => {
+                setConfirmClose(false);
+                onClose();
+              }}
+              className="px-2 py-1 rounded text-[10px] font-bold bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isClosing ? "Menutup..." : "Yakin Tutup"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClose(false)}
+              className="px-2 py-1 rounded text-[10px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={isClosing}
+            onClick={(e) => {
+              e.stopPropagation();
+              setConfirmClose(true);
+            }}
+            className="shrink-0 px-2.5 py-1 rounded-md text-[11px] font-bold bg-white border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white transition disabled:opacity-50 cursor-pointer"
+          >
+            {isClosing ? "Menutup..." : "Tutup Layer"}
+          </button>
+        )}
+      </div>
 
       <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs space-y-1 font-mono">
         <div className="flex justify-between">

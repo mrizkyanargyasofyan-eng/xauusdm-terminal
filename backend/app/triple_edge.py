@@ -721,6 +721,52 @@ class LiveTripleTracker:
         self._slots = {sid: None for sid in ALL_SETUP_IDS}
         _save_running_slots(self._slots)
 
+    def close_slot(self, sid: str, exit_price: float) -> dict[str, Any] | None:
+        """Tutup 1 layer/slot RUNNING secara manual di harga live dan catat apa adanya ke riwayat permanen."""
+        key = sid.strip().upper()
+        if key not in self._slots:
+            return None
+        r = self._slots[key]
+        if r is None:
+            return None
+        d = int(r["dir"])
+        risk = max(float(r["risk"]), 1e-6)
+        pnl_r = d * (float(exit_price) - float(r["entry"])) / risk
+        outcome = "MANUAL_WIN" if pnl_r > 0 else "MANUAL_LOSS"
+        now_dt = datetime.now(timezone.utc)
+        _append_live_trade(
+            {
+                "timestamp": int(now_dt.timestamp()),
+                "time_iso": r.get("entry_time_iso", now_dt.isoformat()),
+                "exit_time_iso": now_dt.isoformat(),
+                "year": int(now_dt.year),
+                "setup": key,
+                "setup_type": SETUP_NAMES.get(key, key),
+                "brain": r.get("brain", SETUP_BRAIN.get(key, "M15")),
+                "direction": "BUY" if d == 1 else "SELL",
+                "timeframe": r.get("timeframe", "15m"),
+                "entry": round(float(r["entry"]), 2),
+                "sl": round(float(r["sl"]), 2),
+                "tp1": round(float(r["lock_trigger"]), 2),
+                "tp2": round(float(r["tp2"]), 2),
+                "outcome": outcome,
+                "win": 1 if pnl_r > 0 else 0,
+                "pnl_r": round(float(pnl_r), 3),
+                "entry_reason": r.get("entry_reason", ""),
+            }
+        )
+        self._last_msgs[key] = f"{key} {'BUY' if d==1 else 'SELL'} ditutup manual @ {float(exit_price):.2f} ({pnl_r:+.2f}R)."
+        self._slots[key] = None
+        _save_running_slots(self._slots)
+        return {
+            "status": "ok",
+            "setup": key,
+            "direction": "BUY" if d == 1 else "SELL",
+            "exit_price": round(float(exit_price), 2),
+            "outcome": outcome,
+            "pnl_r": round(float(pnl_r), 3),
+        }
+
     def _open_slot(self, sid: str, trig: dict[str, Any], rr: float, tf: str) -> None:
         d = int(trig["dir"])
         entry = float(trig["entry"])
@@ -769,7 +815,12 @@ class LiveTripleTracker:
             )
             _save_running_slots(self._slots)
 
+        if closed_outcome is None and r is not None:
+            if self._slots.get(sid) is not r:
+                return
         if closed_outcome is not None:
+            if self._slots.get(sid) is not r:
+                return
             exit_p = r["tp2"] if closed_outcome == "WIN_TP" else r["cur_sl"]
             pnl_r = d * (exit_p - r["entry"]) / r["risk"]
             _append_live_trade(
@@ -794,6 +845,8 @@ class LiveTripleTracker:
                 }
             )
             lbl_out = "TP HIT!" if closed_outcome == "WIN_TP" else ("PROFIT LOCK (+0.15R)" if closed_outcome == "WIN_LOCK" else "STOP LOSS.")
+            if self._slots.get(sid) is not r:
+                return
             self._last_msgs[sid] = f"{sid} {'BUY' if d==1 else 'SELL'} selesai otomatis: {lbl_out}"
             self._slots[sid] = None
             _save_running_slots(self._slots)

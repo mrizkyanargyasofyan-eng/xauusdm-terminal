@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .market_data import (
@@ -173,7 +173,27 @@ def health() -> dict[str, Any]:
 
 @app.post("/api/reset-trade")
 def reset_trade() -> dict[str, Any]:
-    return {"status": "disabled", "message": "Posisi ditutup otomatis oleh sistem saat TP/Lock/SL kena."}
+    return {"status": "disabled", "message": "Gunakan tombol Tutup Layer pada slot yang sedang berjalan."}
+
+
+@app.post("/api/close-slot/{slot_id}")
+def close_slot(slot_id: str) -> dict[str, Any]:
+    global _last_live_tick
+    tick_price, tick_ts = fetch_live_tick()
+    if tick_price is not None and tick_ts is not None:
+        _last_live_tick = (tick_price, tick_ts)
+    elif _last_live_tick is not None:
+        tick_price, _ = _last_live_tick
+    else:
+        df_m5, _ = fetch_xauusd_candles(timeframe="5m", limit=20)
+        if df_m5.empty:
+            raise HTTPException(status_code=503, detail="Harga live belum tersedia.")
+        tick_price = float(df_m5["close"].iloc[-1])
+
+    res = tracker.close_slot(slot_id, float(tick_price))
+    if res is None:
+        raise HTTPException(status_code=404, detail=f"Slot {slot_id.upper()} tidak sedang RUNNING.")
+    return res
 
 
 @app.get("/api/live-trades")
