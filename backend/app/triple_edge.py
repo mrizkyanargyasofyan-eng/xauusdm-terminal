@@ -35,7 +35,7 @@ LEGACY_LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "l
 RUNNING_SLOTS_PATH = LIVE_DATA_DIR / "running_slots.json"
 
 M15_SETUP_IDS = ("M1", "M3", "M4")
-M5_SETUP_IDS = ("N1", "N2", "N3", "N4")
+M5_SETUP_IDS = ("N1", "N2", "N3", "N4", "N5")
 ALL_SETUP_IDS = M15_SETUP_IDS + M5_SETUP_IDS
 
 SETUP_NAMES = {
@@ -53,11 +53,12 @@ SETUP_BRAIN = {
     "N2": "M5",
     "N3": "M5",
     "N4": "M5",
+    "N5": "M5",
 }
 
 BRAIN_LABELS = {
     "M15": "Otak 1: M15 (M1/M3/M4)",
-    "M5": "Otak 2: M5 (N1–N4)",
+    "M5": "Otak 2: M5 (N1–N5)",
 }
 
 
@@ -220,6 +221,7 @@ class TripleConfig:
     m3_skip_monday: bool = False
     m3_require_ms: bool = True
     m3_max_risk_atr: float = 2.4
+    m3_max_sl_usd: float = 10.00
     m3_max_cost_r: float = 0.11
     m3_min_gap_atr: float = 0.70
     m3_rr: float = 2.5
@@ -500,7 +502,7 @@ def backtest_triple_edge(
                 sl = (bot - 0.2 * a - sp) if d == 1 else (top + 0.2 * a + sp)
                 risk = d * (entry - sl)
                 cr = (sp + cfg.slippage) / risk if risk > 0 else 9.9
-                if 0.5 * a <= risk <= cfg.m3_max_risk_atr * a and cr <= cfg.m3_max_cost_r:
+                if 0.5 * a <= risk <= cfg.m3_max_risk_atr * a and risk <= cfg.m3_max_sl_usd and cr <= cfg.m3_max_cost_r:
                     w, pnl_r, out_str, exit_i = _sim_fixed_rr(
                         hi, lo, cl, i + 1, d, entry, sl, cfg.m3_rr, cr, cfg.time_stop_m15,
                         lock_trig_r=cfg.lock_trig_r, lock_val_r=cfg.lock_val_r,
@@ -1049,7 +1051,12 @@ class LiveTripleTracker:
                 if in_fvg and sp <= self.cfg.max_spread:
                     sl_f = (fbot - 0.2 * a15 - sp) if fd == 1 else (ftop + 0.2 * a15 + sp)
                     risk = fd * (price - sl_f)
-                    if risk > 0 and 0.5 * a15 <= risk <= self.cfg.m3_max_risk_atr * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m3_max_cost_r:
+                    if (
+                        risk > 0
+                        and 0.5 * a15 <= risk <= self.cfg.m3_max_risk_atr * a15
+                        and risk <= self.cfg.m3_max_sl_usd
+                        and (sp + self.cfg.slippage) / risk <= self.cfg.m3_max_cost_r
+                    ):
                         self._open_slot(
                             "M3",
                             {

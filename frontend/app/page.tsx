@@ -19,7 +19,7 @@ import { MarketPayload, SlotState, TradeSignal, TripleBacktestReport, TripleStat
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"] as const;
-const METHOD_FILTERS = ["ALL", "M1", "M3", "M4", "N1", "N2", "N3", "N4"] as const;
+const METHOD_FILTERS = ["ALL", "M1", "M3", "M4", "N1", "N2", "N3", "N4", "N5"] as const;
 
 function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -240,7 +240,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Dual-Brain 7 Slot Independen • TP 1:2.5 &amp; Lock +0.60R→+0.15R</span>
+                <span>Dual-Brain 8 Slot Independen • TP 1:2.5 &amp; Lock +0.60R→+0.15R</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -619,7 +619,7 @@ export default function Home() {
                     );
                   })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
-                      Belum ada riwayat trade live. Setiap sinyal dari 7 slot yang selesai (TP 1:2.5 / Lock +0.15R / SL) akan otomatis tercatat di sini.
+                      Belum ada riwayat trade live. Setiap sinyal dari 8 slot yang selesai (TP 1:2.5 / Lock +0.15R / SL) akan otomatis tercatat di sini.
                     </div>
                   )}
                 </>
@@ -697,7 +697,7 @@ export default function Home() {
                   </div>
                   <div className="flex items-center justify-between mt-0.5 text-[10px] font-mono">
                     <span className={activeBrain === "M5" ? "text-slate-300" : "text-slate-500"}>
-                      N1 / N2 / N3 / N4
+                      N1 / N2 / N3 / N4 / N5
                     </span>
                     <span className="flex items-center gap-1">
                       {m5RunCnt > 0 && (
@@ -942,7 +942,7 @@ function AbaSlotCard({
   let baseProgressPct: number | null = null;
   let distToEntryUsd: number | null = null;
   let distToCancelUsd: number | null = null;
-  if ((slot.id === "M1" || slot.id === "N1") && baseHigh !== null && baseLow !== null && price !== null) {
+  if ((slot.id === "M1" || slot.id === "N1" || slot.id === "N5") && baseHigh !== null && baseLow !== null && price !== null) {
     const span = Math.max(baseHigh - baseLow, 0.01);
     distToEntryUsd = Math.max(0, isBuyAba ? baseHigh - price : price - baseLow);
     distToCancelUsd = Math.max(0, isBuyAba ? price - baseLow : baseHigh - price);

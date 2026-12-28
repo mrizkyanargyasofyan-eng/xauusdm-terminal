@@ -20,6 +20,15 @@ M5_SETUP_NAMES = {
     "N2": "N2: Pola N Pullback (M5)",
     "N3": "N3: SNR Multi-TF Anchor (M5)",
     "N4": "N4: Sweep + MSS + Retest (M5)",
+    "N5": "N5: Base Kecil + SNR (M5)",
+}
+
+DEFAULT_M5_MAX_SL: dict[str, float] = {
+    "N1": 15.0,
+    "N2": 20.0,
+    "N3": 15.0,
+    "N4": 15.0,
+    "N5": 12.0,
 }
 
 TF_RANK_NAMES = {1: "M5", 2: "M15", 3: "M30", 4: "H1", 5: "H4"}
@@ -149,10 +158,12 @@ def backtest_m5_brain(
     lock_trig_r: float = 0.60,
     lock_val_r: float = 0.15,
     max_bars: int = 144,
+    max_sl_map: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run independent 4-slot backtest for Otak 2 (N1/N2/N3/N4) over full history."""
+    """Run independent 5-slot backtest for Otak 2 (N1-N5) over full history."""
     if df_m5_raw.empty or df_m15_raw.empty or df_m30_raw.empty or df_h1_raw.empty or df_h4_raw.empty:
         return []
+    sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
 
     mtf_pivs = _build_mtf_pivs(df_m5_raw, df_m15_raw, df_m30_raw, df_h1_raw, df_h4_raw)
     d = df_m5_raw.copy()
@@ -189,8 +200,8 @@ def backtest_m5_brain(
     piv_ptr = 0
     s_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
     r_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
-    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
-    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1}
+    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1}
+    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1}
     sweep_state: dict[str, Any] | None = None
     retest_state: dict[str, Any] | None = None
     trades: list[dict[str, Any]] = []
@@ -201,16 +212,19 @@ def backtest_m5_brain(
         ts = idxs[i]
         sp = float(spr[i])
         eb = float(op[i + 1])
-        if sid in ("N1", "N2", "N3"):
+        max_sl = float(sl_caps.get(sid, 15.0))
+        if sid in ("N1", "N2", "N3", "N5"):
             risk_raw = d_dir * (eb - sl_p)
-            if risk_raw <= 0 or risk_raw > 5.0 * float(atr[i]) or risk_raw < 2.0:
+            if risk_raw <= 0 or risk_raw < 2.0 or risk_raw > max_sl:
+                return False
+            if sid != "N5" and risk_raw > 5.0 * float(atr[i]):
                 return False
             busy_cd[sid] = i + cd
         if i <= free_slot[sid]:
             return False
         entry = eb + d_dir * slippage
         risk = d_dir * (entry - sl_p)
-        if risk <= 0:
+        if risk <= 0 or risk > max_sl:
             return False
         cr = (sp + slippage) / risk
         if cr > max_cost_r:
@@ -365,6 +379,36 @@ def backtest_m5_brain(
                     f"Pantulan {'Support' if hb==1 else 'Resistance'} kuat {tf_lbl} {anchor_lv:.2f} (konfluensi M5, ikut harga {tf_lbl}) searah 4-TF, break 2-candle",
                 )
 
+        # N5: Base Kecil + SNR (M5 4-bar base <= $8 touching M30/H1/H4 S/R ±$1.50, SL <= $12, 4-TF)
+        if br >= 0.55:
+            bh4 = float(np.max(hi[i - 4 : i]))
+            bl4 = float(np.min(lo[i - 4 : i]))
+            span4 = bh4 - bl4
+            if 0.3 <= span4 <= 8.0:
+                d5 = hb if (
+                    (hb == 1 and cl[i] > bh4 and cl[i] > op[i] and e20[i] > e50[i])
+                    or (hb == -1 and cl[i] < bl4 and cl[i] < op[i] and e20[i] < e50[i])
+                ) else 0
+                if d5 != 0:
+                    cut14 = ts - pd.Timedelta(days=14)
+                    htf_all = (
+                        [(x[1], 5) for x in s_by_rk[5][-20:] + r_by_rk[5][-20:] if x[0] >= cut14]
+                        + [(x[1], 4) for x in s_by_rk[4][-20:] + r_by_rk[4][-20:] if x[0] >= cut14]
+                        + [(x[1], 3) for x in s_by_rk[3][-20:] + r_by_rk[3][-20:] if x[0] >= cut14]
+                    )
+                    hit_htf = next(((lv, rk) for lv, rk in htf_all if bl4 - 1.5 <= lv <= bh4 + 1.5), None)
+                    if hit_htf is not None:
+                        sl_p = (bl4 - 0.15 * a - sp) if d5 == 1 else (bh4 + 0.15 * a + sp)
+                        try_emit(
+                            "N5",
+                            i,
+                            d5,
+                            sl_p,
+                            f"Base kecil M5 {bl4:.2f}–{bh4:.2f} (${span4:.2f}) di S/R {TF_RANK_NAMES[hit_htf[1]]} {hit_htf[0]:.2f}, searah 4-TF",
+                            mb=120,
+                            cd=5,
+                        )
+
     return trades
 
 
@@ -396,8 +440,10 @@ def evaluate_m5_brain_live(
     max_spread: float = 0.30,
     max_cost_r: float = 0.05,
     tp_rr: float = 2.5,
+    max_sl_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate live triggers & ABA-ABA for all 4 Otak-2 M5 slots (N1, N2, N3, N4)."""
+    """Evaluate live triggers & ABA-ABA for all 5 Otak-2 M5 slots (N1-N5)."""
+    sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
     d5 = df_m5_raw.iloc[-180:].copy()
     d5["atr"] = _atr14(d5).clip(lower=0.2)
     d5["e20"] = _ema(d5["close"], 20)
@@ -472,7 +518,7 @@ def evaluate_m5_brain_live(
             ):
                 sl_p = (bl_prev - 0.20 * a5 - sp) if d_dir == 1 else (bh_prev + 0.20 * a5 + sp)
                 risk = d_dir * (price - sl_p)
-                if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+                if risk >= 2.0 and risk <= min(5.0 * a5, sl_caps["N1"]) and (sp + slippage) / risk <= max_cost_r:
                     n1_trig = {
                         "setup": "N1", "dir": d_dir, "entry": price, "sl": sl_p,
                         "tp2": price + d_dir * tp_rr * risk,
@@ -524,7 +570,7 @@ def evaluate_m5_brain_live(
                 float(np.max(hi5[i_last - 4 : i_last + 1])) + 0.30 * a5 + sp
             )
             risk = d_dir * (price - sl_p)
-            if risk >= 2.0 and risk <= 5.0 * a5 and (sp + slippage) / risk <= max_cost_r:
+            if risk >= 2.0 and risk <= min(5.0 * a5, sl_caps["N2"]) and (sp + slippage) / risk <= max_cost_r:
                 n2_trig = {
                     "setup": "N2", "dir": d_dir, "entry": price, "sl": sl_p,
                     "tp2": price + d_dir * tp_rr * risk,
@@ -582,7 +628,7 @@ def evaluate_m5_brain_live(
             tf_lbl = TF_RANK_NAMES[anchor_rk]
             sl_p = (min(float(r5["low"]), anchor_lv) - 0.35 * a5 - sp) if d_dir == 1 else (max(float(r5["high"]), anchor_lv) + 0.35 * a5 + sp)
             risk_raw = d_dir * (price - sl_p)
-            if risk_raw >= 2.0 and risk_raw <= 5.0 * a5 and (sp + slippage) / risk_raw <= max_cost_r:
+            if risk_raw >= 2.0 and risk_raw <= min(5.0 * a5, sl_caps["N3"]) and (sp + slippage) / risk_raw <= max_cost_r:
                 n3_trig = {
                     "setup": "N3", "dir": d_dir, "entry": price, "sl": sl_p,
                     "tp2": price + d_dir * tp_rr * risk_raw,
@@ -665,7 +711,7 @@ def evaluate_m5_brain_live(
                     if retested:
                         sl_p = (rt_st["ext"] - 0.15 * a5 - sp) if d_dir == 1 else (rt_st["ext"] + 0.15 * a5 + sp)
                         risk = d_dir * (price - sl_p)
-                        if risk > 0 and (sp + slippage) / risk <= max_cost_r:
+                        if risk > 0 and risk <= sl_caps["N4"] and (sp + slippage) / risk <= max_cost_r:
                             n4_trig = {
                                 "setup": "N4", "dir": d_dir, "entry": price, "sl": sl_p,
                                 "tp2": price + d_dir * tp_rr * risk,
@@ -688,6 +734,64 @@ def evaluate_m5_brain_live(
             else:
                 n4_detail = f"Menunggu sweep {'Low' if d_dir==1 else 'High'} M15 {liq_ref:.2f} (H1/M15 {_lbl(d_dir)})"
     out["N4"] = {"triggered": n4_trig, "aba": n4_aba, "detail": n4_detail}
+
+    # --- N5: Base Kecil + SNR (M5 4-bar base <= $8 touching M30/H1/H4 S/R ±$1.50, SL <= $12, 4-TF) ---
+    n5_trig = None
+    n5_aba = None
+    n5_detail = ""
+    bh4_prev = float(np.max(hi5[i_last - 4 : i_last]))
+    bl4_prev = float(np.min(lo5[i_last - 4 : i_last]))
+    bh4_now = float(np.max(hi5[i_last - 3 : i_last + 1]))
+    bl4_now = float(np.min(lo5[i_last - 3 : i_last + 1]))
+    htf_all_live = [
+        (lv, rk)
+        for rk in (5, 4, 3)
+        for lv in (s_live_rk[rk] + r_live_rk[rk])
+    ]
+    if not four_tf_ok:
+        n5_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n5_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        ema_ok = (e20_5 > e50_5) if d_dir == 1 else (e20_5 < e50_5)
+        span4_prev = bh4_prev - bl4_prev
+        hit_prev = next(((lv, rk) for lv, rk in htf_all_live if bl4_prev - 1.5 <= lv <= bh4_prev + 1.5), None)
+        if ema_ok and 0.3 <= span4_prev <= 8.0 and hit_prev is not None and br5 >= 0.55:
+            broke = (float(r5["close"]) > bh4_prev and float(r5["close"]) > float(r5["open"])) if d_dir == 1 else (
+                float(r5["close"]) < bl4_prev and float(r5["close"]) < float(r5["open"])
+            )
+            if broke:
+                sl_p = (bl4_prev - 0.15 * a5 - sp) if d_dir == 1 else (bh4_prev + 0.15 * a5 + sp)
+                risk_raw = d_dir * (price - sl_p)
+                if risk_raw >= 2.0 and risk_raw <= sl_caps["N5"] and (sp + slippage) / risk_raw <= max_cost_r:
+                    tf_n = TF_RANK_NAMES[hit_prev[1]]
+                    n5_trig = {
+                        "setup": "N5", "dir": d_dir, "entry": price, "sl": sl_p,
+                        "tp2": price + d_dir * tp_rr * risk_raw,
+                        "entry_reason": f"Base kecil M5 {bl4_prev:.2f}–{bh4_prev:.2f} (${span4_prev:.2f}) di S/R {tf_n} {hit_prev[0]:.2f}, searah 4-TF {_lbl(d_dir)}, SL ${risk_raw:.2f}.",
+                        "invalidation": f"SL tipis di luar base {sl_p:.2f} (maks ${sl_caps['N5']:.0f}) • Lock +0.15R di +0.60R • Tutup otomatis.",
+                    }
+                    n5_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} base kecil di S/R {tf_n} {hit_prev[0]:.2f}"
+        if n5_trig is None:
+            span4_now = bh4_now - bl4_now
+            hit_now = next(((lv, rk) for lv, rk in htf_all_live if bl4_now - 1.5 <= lv <= bh4_now + 1.5), None)
+            if ema_ok and 0.3 <= span4_now <= 8.0 and hit_now is not None:
+                tf_n = TF_RANK_NAMES[hit_now[1]]
+                trig_lvl = bh4_now if d_dir == 1 else bl4_now
+                inv_lvl = bl4_now if d_dir == 1 else bh4_now
+                n5_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} Base kecil {bl4_now:.2f}–{bh4_now:.2f} @ {tf_n} {hit_now[0]:.2f}"
+                n5_aba = {
+                    "setup": "N5", "name": M5_SETUP_NAMES["N5"],
+                    "direction": "BUY" if d_dir == 1 else "SELL",
+                    "zone": f"Base M5 {bl4_now:.2f}–{bh4_now:.2f} (${span4_now:.2f}) • S/R {tf_n} {hit_now[0]:.2f}",
+                    "reason": f"Base kecil 4-candle tepat di S/R {tf_n} {hit_now[0]:.2f} searah 4-TF {_lbl(d_dir)} (SL maks ${sl_caps['N5']:.0f}).",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 55%, SL ≤ ${sl_caps['N5']:.0f}, biaya ≤ 5%).",
+                    "invalidation": f"BATAL jika M5 close tembus keluar ({'<' if d_dir==1 else '>'} {inv_lvl:.2f}) atau 4-TF pecah.",
+                }
+            else:
+                n5_detail = f"Menunggu base kecil 4-candle (≤$8) nempel S/R M30/H1/H4 (4-TF {_lbl(d_dir)})"
+    out["N5"] = {"triggered": n5_trig, "aba": n5_aba, "detail": n5_detail}
 
     return {
         "slots": out,
