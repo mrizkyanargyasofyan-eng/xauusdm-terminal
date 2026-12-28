@@ -51,6 +51,39 @@ function outcomeLabel(outcome: string): string {
   return outcome;
 }
 
+const PRICE_ZONE_RE = /(\d{3,5}\.\d{2}\s*[–—-]\s*\d{3,5}\.\d{2}|\d{3,5}\.\d{2}\/\d{3,5}\.\d{2}|\d{3,5}\.\d{2})/g;
+
+function extractOrderZone(text: string): { low: string; high: string; pips: string } | null {
+  const m = text.match(/(\d{3,5}\.\d{2})\s*[–—-]\s*(\d{3,5}\.\d{2})/);
+  if (!m) return null;
+  const a = parseFloat(m[1]);
+  const b = parseFloat(m[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return {
+    low: lo.toFixed(2),
+    high: hi.toFixed(2),
+    pips: ((hi - lo) * 10).toFixed(1),
+  };
+}
+
+function renderReasonWithLargeZone(text: string, sizeClass = "text-[13px]") {
+  const parts = text.split(PRICE_ZONE_RE);
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <span
+        key={idx}
+        className={`inline-block font-mono font-extrabold text-sky-950 bg-sky-100 border border-sky-300 rounded px-1.5 py-0.5 mx-0.5 ${sizeClass}`}
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    )
+  );
+}
+
 export default function Home() {
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>("15m");
   const [activeBrain, setActiveBrain] = useState<"M15" | "M5">("M15");
@@ -633,8 +666,8 @@ export default function Home() {
                                       {outcomeLabel(t.outcome)}
                                     </span>
                                   </td>
-                                  <td className="py-1.5 px-2 font-sans text-slate-600 max-w-[220px]">
-                                    {t.entry_reason || "-"}
+                                  <td className="py-1.5 px-2 font-sans text-slate-600 max-w-[260px]">
+                                    {t.entry_reason ? renderReasonWithLargeZone(t.entry_reason, "text-[12px]") : "-"}
                                   </td>
                                   <td
                                     className={`py-1.5 px-2.5 text-right font-bold ${
@@ -942,11 +975,32 @@ function RunningSlotCard({
         </div>
       </div>
 
-      {slot.entry_reason && (
-        <div className="text-[11px] text-slate-700 bg-sky-50/80 border border-sky-200 rounded p-2">
-          <span className="font-semibold text-sky-900">Alasan Entry:</span> {slot.entry_reason}
-        </div>
-      )}
+      {slot.entry_reason && (() => {
+        const orderZone = extractOrderZone(slot.entry_reason);
+        return (
+          <div className="text-[11px] text-slate-700 bg-sky-50/80 border border-sky-200 rounded-lg p-2.5 space-y-2">
+            {orderZone && (
+              <div className="bg-white border border-sky-300 rounded-md px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
+                    Zona Order
+                  </div>
+                  <div className="text-lg font-mono font-extrabold tracking-wide text-sky-950 leading-tight">
+                    {orderZone.low} – {orderZone.high}
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono font-bold text-sky-800 bg-sky-100 border border-sky-300 rounded-full px-2 py-0.5 whitespace-nowrap">
+                  lebar {orderZone.pips} pip
+                </span>
+              </div>
+            )}
+            <div className="leading-relaxed">
+              <span className="font-semibold text-sky-900">Alasan Entry:</span>{" "}
+              {renderReasonWithLargeZone(slot.entry_reason, "text-[13px]")}
+            </div>
+          </div>
+        );
+      })()}
       {slot.invalidation && (
         <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded p-2">
           {slot.invalidation}
@@ -1002,12 +1056,18 @@ function AbaSlotCard({
       <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
         <div className="font-bold text-slate-900">{aba.name}</div>
         {aba.reason && (
-          <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5">
-            <span className="font-semibold">Alasan Rencana Entry:</span> {aba.reason}
+          <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5 leading-relaxed">
+            <span className="font-semibold">Alasan Rencana Entry:</span>{" "}
+            {renderReasonWithLargeZone(aba.reason, "text-[13px]")}
           </div>
         )}
-        <div className="text-slate-700">
-          <span className="font-semibold">Area / Zona:</span> {aba.zone}
+        <div className="bg-amber-100/80 border border-amber-300 rounded-md px-2.5 py-1.5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            Area / Zona Order
+          </div>
+          <div className="text-[15px] font-mono font-extrabold text-amber-950 tracking-wide">
+            {aba.zone}
+          </div>
         </div>
         <div className="text-slate-700">
           <span className="font-semibold">Syarat Entry:</span> {aba.trigger}
