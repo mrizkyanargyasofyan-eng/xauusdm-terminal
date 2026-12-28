@@ -229,6 +229,7 @@ class TripleConfig:
     # M1 params
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.55
+    m1_max_sl_usd: float = 12.00
     m1_rr: float = 2.5
     # M4 (SNR Bounce searah H4) params
     m4_enabled: bool = True
@@ -446,7 +447,7 @@ def backtest_triple_edge(
                     sl = (bl - 0.15 * a - sp) if d == 1 else (bh + 0.15 * a + sp)
                     risk = d * (entry - sl)
                     cr = (sp + cfg.slippage) / risk if risk > 0 else 9.9
-                    if 0.5 * a <= risk <= 3.5 * a and cr <= cfg.m1_max_cost_r:
+                    if 0.5 * a <= risk <= 3.5 * a and risk <= cfg.m1_max_sl_usd and cr <= cfg.m1_max_cost_r:
                         w, pnl_r, out_str, exit_i = _sim_fixed_rr(
                             hi, lo, cl, i + 1, d, entry, sl, cfg.m1_rr, cr, cfg.time_stop_m15,
                             lock_trig_r=cfg.lock_trig_r, lock_val_r=cfg.lock_val_r,
@@ -995,7 +996,12 @@ class LiveTripleTracker:
                     ):
                         sl_p = (bl_prev - 0.15 * a15 - sp) if d15 == 1 else (bh_prev + 0.15 * a15 + sp)
                         risk = d15 * (price - sl_p)
-                        if risk > 0 and 0.5 * a15 <= risk <= 3.5 * a15 and (sp + self.cfg.slippage) / risk <= self.cfg.m1_max_cost_r:
+                        if (
+                            risk > 0
+                            and 0.5 * a15 <= risk <= 3.5 * a15
+                            and risk <= self.cfg.m1_max_sl_usd
+                            and (sp + self.cfg.slippage) / risk <= self.cfg.m1_max_cost_r
+                        ):
                             self._open_slot(
                                 "M1",
                                 {
