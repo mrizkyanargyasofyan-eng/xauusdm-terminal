@@ -9,15 +9,15 @@
     "h4": 11147
   },
   "full": {
-    "total_trades": 7081,
-    "wins": 4479,
-    "losses": 2602,
-    "win_rate": 63.3,
-    "profit_factor": 1.18,
-    "net_r": 476.6,
-    "expectancy_r": 0.067,
-    "max_drawdown_r": 57.72,
-    "trades_per_day": 3.9,
+    "total_trades": 6574,
+    "wins": 4182,
+    "losses": 2392,
+    "win_rate": 63.6,
+    "profit_factor": 1.22,
+    "net_r": 525.81,
+    "expectancy_r": 0.08,
+    "max_drawdown_r": 53.18,
+    "trades_per_day": 3.62,
     "by_setup": [
       {
         "setup": "M1",
@@ -59,10 +59,10 @@
         "setup": "N2",
         "name": "N2: Pola N Pullback (M5)",
         "brain": "M5",
-        "trades": 1373,
-        "wr": 62.1,
-        "net_r": 17.37,
-        "exp_r": 0.013
+        "trades": 866,
+        "wr": 64.2,
+        "net_r": 66.58,
+        "exp_r": 0.077
       },
       {
         "setup": "N3",
@@ -124,56 +124,56 @@
       {
         "brain": "M5",
         "name": "Otak 2: M5 (N1\u2013N7)",
-        "trades": 5396,
-        "trades_per_day": 2.97,
-        "wr": 63.4,
-        "pf": 1.16,
-        "net_r": 327.17,
-        "exp_r": 0.061
+        "trades": 4889,
+        "trades_per_day": 2.69,
+        "wr": 63.9,
+        "pf": 1.21,
+        "net_r": 376.38,
+        "exp_r": 0.077
       }
     ],
     "by_year": [
       {
         "year": 2020,
-        "trades": 181,
-        "wr": 58.0,
-        "net_r": -16.01
+        "trades": 165,
+        "wr": 60.0,
+        "net_r": -7.74
       },
       {
         "year": 2021,
         "trades": 409,
-        "wr": 55.5,
-        "net_r": -10.85
+        "wr": 55.7,
+        "net_r": -8.3
       },
       {
         "year": 2022,
-        "trades": 696,
-        "wr": 64.8,
-        "net_r": 66.02
+        "trades": 684,
+        "wr": 65.4,
+        "net_r": 73.35
       },
       {
         "year": 2023,
-        "trades": 558,
-        "wr": 64.9,
-        "net_r": 35.95
+        "trades": 543,
+        "wr": 66.1,
+        "net_r": 43.17
       },
       {
         "year": 2024,
-        "trades": 1100,
-        "wr": 62.3,
-        "net_r": 66.15
+        "trades": 1078,
+        "wr": 61.8,
+        "net_r": 66.2
       },
       {
         "year": 2025,
-        "trades": 2275,
+        "trades": 2109,
         "wr": 64.8,
-        "net_r": 210.86
+        "net_r": 204.07
       },
       {
         "year": 2026,
-        "trades": 1862,
-        "wr": 63.1,
-        "net_r": 124.47
+        "trades": 1586,
+        "wr": 64.1,
+        "net_r": 155.06
       }
     ],
     "trades": [
@@ -337,7 +337,7 @@
         "outcome": "WIN_TP",
         "win": 1,
         "pnl_r": 2.463,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797599100,
@@ -392,24 +392,6 @@
         "win": 1,
         "pnl_r": 2.469,
         "entry_reason": "Pullback FVG 3657.20\u20133664.40 searah MS & tidak lawan H4"
-      },
-      {
-        "timestamp": 1797594300,
-        "time_iso": "2026-12-18T11:45:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3648.21,
-        "sl": 3654.73,
-        "tp1": 3644.29,
-        "tp2": 3631.9,
-        "outcome": "LOSS",
-        "win": 0,
-        "pnl_r": -1.046,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797594300,
@@ -577,6 +559,24 @@
         "timestamp": 1797444000,
         "time_iso": "2026-12-16T18:00:00+00:00",
         "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "SELL",
+        "timeframe": "5m",
+        "entry": 3616.95,
+        "sl": 3631.49,
+        "tp1": 3608.22,
+        "tp2": 3580.59,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.021,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
+      },
+      {
+        "timestamp": 1797444000,
+        "time_iso": "2026-12-16T18:00:00+00:00",
+        "year": 2026,
         "setup": "N1",
         "setup_type": "N1: Base Break (M5)",
         "brain": "M5",
@@ -590,24 +590,6 @@
         "win": 0,
         "pnl_r": -1.021,
         "entry_reason": "Break Base M5 3620.95\u20133629.91 searah 4-TF & BOS body-close, body 82%"
-      },
-      {
-        "timestamp": 1797438000,
-        "time_iso": "2026-12-16T16:20:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3617.01,
-        "sl": 3631.81,
-        "tp1": 3608.13,
-        "tp2": 3580.0,
-        "outcome": "LOSS",
-        "win": 0,
-        "pnl_r": -1.02,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797421500,
@@ -662,24 +644,6 @@
         "win": 1,
         "pnl_r": 2.477,
         "entry_reason": "Pantulan Resistance kuat M15 3667.04 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
-      },
-      {
-        "timestamp": 1797416100,
-        "time_iso": "2026-12-16T10:15:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3655.94,
-        "sl": 3671.5,
-        "tp1": 3646.6,
-        "tp2": 3617.02,
-        "outcome": "WIN_TP",
-        "win": 1,
-        "pnl_r": 2.481,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797410100,
@@ -757,6 +721,24 @@
         "timestamp": 1797399600,
         "time_iso": "2026-12-16T05:40:00+00:00",
         "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "SELL",
+        "timeframe": "5m",
+        "entry": 3683.48,
+        "sl": 3694.62,
+        "tp1": 3676.8,
+        "tp2": 3655.63,
+        "outcome": "WIN_LOCK",
+        "win": 1,
+        "pnl_r": 0.123,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
+      },
+      {
+        "timestamp": 1797399600,
+        "time_iso": "2026-12-16T05:40:00+00:00",
+        "year": 2026,
         "setup": "N1",
         "setup_type": "N1: Base Break (M5)",
         "brain": "M5",
@@ -806,24 +788,6 @@
         "win": 1,
         "pnl_r": 2.462,
         "entry_reason": "Pantulan Resistance kuat M30 3694.82 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
-      },
-      {
-        "timestamp": 1797391200,
-        "time_iso": "2026-12-16T03:20:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3683.43,
-        "sl": 3696.8,
-        "tp1": 3675.4,
-        "tp2": 3650.0,
-        "outcome": "WIN_TP",
-        "win": 1,
-        "pnl_r": 2.478,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797363000,
@@ -913,7 +877,7 @@
         "outcome": "LOSS",
         "win": 0,
         "pnl_r": -1.03,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797291000,
@@ -952,24 +916,6 @@
         "entry_reason": "Base kecil M5 3666.85\u20133672.25 ($5.41) di S/R H1 3669.72, searah 4-TF"
       },
       {
-        "timestamp": 1797274800,
-        "time_iso": "2026-12-14T19:00:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3664.01,
-        "sl": 3673.74,
-        "tp1": 3658.17,
-        "tp2": 3639.67,
-        "outcome": "WIN_LOCK",
-        "win": 1,
-        "pnl_r": 0.119,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
-      },
-      {
         "timestamp": 1797271200,
         "time_iso": "2026-12-14T18:00:00+00:00",
         "year": 2026,
@@ -988,22 +934,22 @@
         "entry_reason": "Retest Order Block 3661.01\u20133666.98 pasca BOS/CHoCH body-close searah 4-TF"
       },
       {
-        "timestamp": 1797265200,
-        "time_iso": "2026-12-14T16:20:00+00:00",
+        "timestamp": 1797265800,
+        "time_iso": "2026-12-14T16:30:00+00:00",
         "year": 2026,
         "setup": "N2",
         "setup_type": "N2: Pola N Pullback (M5)",
         "brain": "M5",
         "direction": "SELL",
         "timeframe": "5m",
-        "entry": 3670.67,
-        "sl": 3680.78,
-        "tp1": 3664.6,
-        "tp2": 3645.38,
+        "entry": 3666.51,
+        "sl": 3680.65,
+        "tp1": 3658.03,
+        "tp2": 3631.15,
         "outcome": "WIN_LOCK",
         "win": 1,
-        "pnl_r": 0.12,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "pnl_r": 0.129,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797264300,
@@ -1076,19 +1022,73 @@
         "win": 1,
         "pnl_r": 0.117,
         "entry_reason": "Pantulan Support kuat M15 3815.59 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
+      },
+      {
+        "timestamp": 1796841900,
+        "time_iso": "2026-12-09T18:45:00+00:00",
+        "year": 2026,
+        "setup": "N3",
+        "setup_type": "N3: SNR Multi-TF Anchor (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3782.17,
+        "sl": 3773.86,
+        "tp1": 3787.15,
+        "tp2": 3802.93,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.036,
+        "entry_reason": "Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
+      },
+      {
+        "timestamp": 1796834700,
+        "time_iso": "2026-12-09T16:45:00+00:00",
+        "year": 2026,
+        "setup": "N5",
+        "setup_type": "N5: Base Kecil + SNR (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3790.32,
+        "sl": 3781.58,
+        "tp1": 3795.56,
+        "tp2": 3812.16,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.034,
+        "entry_reason": "Base kecil M5 3782.65\u20133788.99 ($6.34) di S/R H1 3789.00, searah 4-TF"
+      },
+      {
+        "timestamp": 1796821800,
+        "time_iso": "2026-12-09T13:10:00+00:00",
+        "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3780.59,
+        "sl": 3768.57,
+        "tp1": 3787.8,
+        "tp2": 3810.62,
+        "outcome": "WIN_LOCK",
+        "win": 1,
+        "pnl_r": 0.125,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       }
     ]
   },
   "test_20": {
-    "total_trades": 1417,
-    "wins": 898,
-    "losses": 519,
-    "win_rate": 63.4,
-    "profit_factor": 1.2,
-    "net_r": 109.23,
-    "expectancy_r": 0.077,
-    "max_drawdown_r": 45.58,
-    "trades_per_day": 3.9,
+    "total_trades": 1315,
+    "wins": 835,
+    "losses": 480,
+    "win_rate": 63.5,
+    "profit_factor": 1.21,
+    "net_r": 106.25,
+    "expectancy_r": 0.081,
+    "max_drawdown_r": 46.33,
+    "trades_per_day": 3.62,
     "by_setup": [
       {
         "setup": "M1",
@@ -1103,10 +1103,10 @@
         "setup": "M3",
         "name": "M3: FVG Pullback (M15)",
         "brain": "M15",
-        "trades": 20,
-        "wr": 60.0,
-        "net_r": 2.31,
-        "exp_r": 0.115
+        "trades": 21,
+        "wr": 61.9,
+        "net_r": 4.77,
+        "exp_r": 0.227
       },
       {
         "setup": "M4",
@@ -1121,55 +1121,55 @@
         "setup": "N1",
         "name": "N1: Base Break (M5)",
         "brain": "M5",
-        "trades": 172,
-        "wr": 62.2,
-        "net_r": 30.18,
-        "exp_r": 0.175
+        "trades": 184,
+        "wr": 59.8,
+        "net_r": 23.64,
+        "exp_r": 0.128
       },
       {
         "setup": "N2",
         "name": "N2: Pola N Pullback (M5)",
         "brain": "M5",
-        "trades": 396,
-        "wr": 61.6,
-        "net_r": 6.03,
-        "exp_r": 0.015
+        "trades": 205,
+        "wr": 64.9,
+        "net_r": 18.74,
+        "exp_r": 0.091
       },
       {
         "setup": "N3",
         "name": "N3: SNR Multi-TF Anchor (M5)",
         "brain": "M5",
-        "trades": 266,
-        "wr": 63.9,
-        "net_r": 13.77,
-        "exp_r": 0.052
+        "trades": 304,
+        "wr": 64.1,
+        "net_r": 12.62,
+        "exp_r": 0.042
       },
       {
         "setup": "N4",
         "name": "N4: Sweep + MSS + Retest (M5)",
         "brain": "M5",
-        "trades": 88,
-        "wr": 63.6,
-        "net_r": 6.31,
-        "exp_r": 0.072
+        "trades": 90,
+        "wr": 63.3,
+        "net_r": 5.4,
+        "exp_r": 0.06
       },
       {
         "setup": "N5",
         "name": "N5: Base Kecil + SNR (M5)",
         "brain": "M5",
-        "trades": 181,
-        "wr": 62.4,
-        "net_r": 10.04,
-        "exp_r": 0.055
+        "trades": 193,
+        "wr": 61.1,
+        "net_r": 3.35,
+        "exp_r": 0.017
       },
       {
         "setup": "N6",
         "name": "N6: BOS/CHoCH + OB (M5)",
         "brain": "M5",
-        "trades": 251,
-        "wr": 64.5,
-        "net_r": 17.52,
-        "exp_r": 0.07
+        "trades": 275,
+        "wr": 63.6,
+        "net_r": 14.67,
+        "exp_r": 0.053
       },
       {
         "setup": "N7",
@@ -1185,30 +1185,30 @@
       {
         "brain": "M15",
         "name": "Otak 1: M15 (M1/M3/M4)",
-        "trades": 50,
+        "trades": 51,
         "trades_per_day": 0.14,
-        "wr": 70.0,
-        "pf": 1.92,
-        "net_r": 14.35,
-        "exp_r": 0.287
+        "wr": 70.6,
+        "pf": 2.08,
+        "net_r": 16.81,
+        "exp_r": 0.33
       },
       {
         "brain": "M5",
         "name": "Otak 2: M5 (N1\u2013N7)",
-        "trades": 1367,
-        "trades_per_day": 3.76,
-        "wr": 63.1,
-        "pf": 1.18,
-        "net_r": 94.87,
-        "exp_r": 0.069
+        "trades": 1264,
+        "trades_per_day": 3.48,
+        "wr": 63.2,
+        "pf": 1.19,
+        "net_r": 89.43,
+        "exp_r": 0.071
       }
     ],
     "by_year": [
       {
         "year": 2026,
-        "trades": 1417,
-        "wr": 63.4,
-        "net_r": 109.22
+        "trades": 1315,
+        "wr": 63.5,
+        "net_r": 106.25
       }
     ],
     "trades": [
@@ -1372,7 +1372,7 @@
         "outcome": "WIN_TP",
         "win": 1,
         "pnl_r": 2.463,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797599100,
@@ -1427,24 +1427,6 @@
         "win": 1,
         "pnl_r": 2.469,
         "entry_reason": "Pullback FVG 3657.20\u20133664.40 searah MS & tidak lawan H4"
-      },
-      {
-        "timestamp": 1797594300,
-        "time_iso": "2026-12-18T11:45:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3648.21,
-        "sl": 3654.73,
-        "tp1": 3644.29,
-        "tp2": 3631.9,
-        "outcome": "LOSS",
-        "win": 0,
-        "pnl_r": -1.046,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797594300,
@@ -1612,6 +1594,24 @@
         "timestamp": 1797444000,
         "time_iso": "2026-12-16T18:00:00+00:00",
         "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "SELL",
+        "timeframe": "5m",
+        "entry": 3616.95,
+        "sl": 3631.49,
+        "tp1": 3608.22,
+        "tp2": 3580.59,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.021,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
+      },
+      {
+        "timestamp": 1797444000,
+        "time_iso": "2026-12-16T18:00:00+00:00",
+        "year": 2026,
         "setup": "N1",
         "setup_type": "N1: Base Break (M5)",
         "brain": "M5",
@@ -1625,24 +1625,6 @@
         "win": 0,
         "pnl_r": -1.021,
         "entry_reason": "Break Base M5 3620.95\u20133629.91 searah 4-TF & BOS body-close, body 82%"
-      },
-      {
-        "timestamp": 1797438000,
-        "time_iso": "2026-12-16T16:20:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3617.01,
-        "sl": 3631.81,
-        "tp1": 3608.13,
-        "tp2": 3580.0,
-        "outcome": "LOSS",
-        "win": 0,
-        "pnl_r": -1.02,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797421500,
@@ -1697,24 +1679,6 @@
         "win": 1,
         "pnl_r": 2.477,
         "entry_reason": "Pantulan Resistance kuat M15 3667.04 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
-      },
-      {
-        "timestamp": 1797416100,
-        "time_iso": "2026-12-16T10:15:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3655.94,
-        "sl": 3671.5,
-        "tp1": 3646.6,
-        "tp2": 3617.02,
-        "outcome": "WIN_TP",
-        "win": 1,
-        "pnl_r": 2.481,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797410100,
@@ -1792,6 +1756,24 @@
         "timestamp": 1797399600,
         "time_iso": "2026-12-16T05:40:00+00:00",
         "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "SELL",
+        "timeframe": "5m",
+        "entry": 3683.48,
+        "sl": 3694.62,
+        "tp1": 3676.8,
+        "tp2": 3655.63,
+        "outcome": "WIN_LOCK",
+        "win": 1,
+        "pnl_r": 0.123,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
+      },
+      {
+        "timestamp": 1797399600,
+        "time_iso": "2026-12-16T05:40:00+00:00",
+        "year": 2026,
         "setup": "N1",
         "setup_type": "N1: Base Break (M5)",
         "brain": "M5",
@@ -1841,24 +1823,6 @@
         "win": 1,
         "pnl_r": 2.462,
         "entry_reason": "Pantulan Resistance kuat M30 3694.82 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
-      },
-      {
-        "timestamp": 1797391200,
-        "time_iso": "2026-12-16T03:20:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3683.43,
-        "sl": 3696.8,
-        "tp1": 3675.4,
-        "tp2": 3650.0,
-        "outcome": "WIN_TP",
-        "win": 1,
-        "pnl_r": 2.478,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
       },
       {
         "timestamp": 1797363000,
@@ -1948,7 +1912,7 @@
         "outcome": "LOSS",
         "win": 0,
         "pnl_r": -1.03,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797291000,
@@ -1987,24 +1951,6 @@
         "entry_reason": "Base kecil M5 3666.85\u20133672.25 ($5.41) di S/R H1 3669.72, searah 4-TF"
       },
       {
-        "timestamp": 1797274800,
-        "time_iso": "2026-12-14T19:00:00+00:00",
-        "year": 2026,
-        "setup": "N2",
-        "setup_type": "N2: Pola N Pullback (M5)",
-        "brain": "M5",
-        "direction": "SELL",
-        "timeframe": "5m",
-        "entry": 3664.01,
-        "sl": 3673.74,
-        "tp1": 3658.17,
-        "tp2": 3639.67,
-        "outcome": "WIN_LOCK",
-        "win": 1,
-        "pnl_r": 0.119,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
-      },
-      {
         "timestamp": 1797271200,
         "time_iso": "2026-12-14T18:00:00+00:00",
         "year": 2026,
@@ -2023,22 +1969,22 @@
         "entry_reason": "Retest Order Block 3661.01\u20133666.98 pasca BOS/CHoCH body-close searah 4-TF"
       },
       {
-        "timestamp": 1797265200,
-        "time_iso": "2026-12-14T16:20:00+00:00",
+        "timestamp": 1797265800,
+        "time_iso": "2026-12-14T16:30:00+00:00",
         "year": 2026,
         "setup": "N2",
         "setup_type": "N2: Pola N Pullback (M5)",
         "brain": "M5",
         "direction": "SELL",
         "timeframe": "5m",
-        "entry": 3670.67,
-        "sl": 3680.78,
-        "tp1": 3664.6,
-        "tp2": 3645.38,
+        "entry": 3666.51,
+        "sl": 3680.65,
+        "tp1": 3658.03,
+        "tp2": 3631.15,
         "outcome": "WIN_LOCK",
         "win": 1,
-        "pnl_r": 0.12,
-        "entry_reason": "Pola N pullback EMA20 & break 3-candle searah 4-TF"
+        "pnl_r": 0.129,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
       {
         "timestamp": 1797264300,
@@ -2111,6 +2057,60 @@
         "win": 1,
         "pnl_r": 0.117,
         "entry_reason": "Pantulan Support kuat M15 3815.59 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
+      },
+      {
+        "timestamp": 1796841900,
+        "time_iso": "2026-12-09T18:45:00+00:00",
+        "year": 2026,
+        "setup": "N3",
+        "setup_type": "N3: SNR Multi-TF Anchor (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3782.17,
+        "sl": 3773.86,
+        "tp1": 3787.15,
+        "tp2": 3802.93,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.036,
+        "entry_reason": "Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
+      },
+      {
+        "timestamp": 1796834700,
+        "time_iso": "2026-12-09T16:45:00+00:00",
+        "year": 2026,
+        "setup": "N5",
+        "setup_type": "N5: Base Kecil + SNR (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3790.32,
+        "sl": 3781.58,
+        "tp1": 3795.56,
+        "tp2": 3812.16,
+        "outcome": "LOSS",
+        "win": 0,
+        "pnl_r": -1.034,
+        "entry_reason": "Base kecil M5 3782.65\u20133788.99 ($6.34) di S/R H1 3789.00, searah 4-TF"
+      },
+      {
+        "timestamp": 1796821800,
+        "time_iso": "2026-12-09T13:10:00+00:00",
+        "year": 2026,
+        "setup": "N2",
+        "setup_type": "N2: Pola N Pullback (M5)",
+        "brain": "M5",
+        "direction": "BUY",
+        "timeframe": "5m",
+        "entry": 3780.59,
+        "sl": 3768.57,
+        "tp1": 3787.8,
+        "tp2": 3810.62,
+        "outcome": "WIN_LOCK",
+        "win": 1,
+        "pnl_r": 0.125,
+        "entry_reason": "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       }
     ]
   }

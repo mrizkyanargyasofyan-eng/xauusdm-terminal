@@ -1,7 +1,7 @@
 """
 Otak 2 — M5 Scalping/Fast Engine (100% standalone from M1/M3/M4):
   N1: Base Break (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
-  N2: Pola N Pullback (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+  N2: Pola N Pullback (M5, 4-TF + BOS body-close, break 6-candle, body >= 55%, SL <= $15, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
   N3: SNR H1/H4 Bounce (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
   N4: Sweep + MSS + Retest (M5, H1+M15 aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
 
@@ -27,7 +27,7 @@ M5_SETUP_NAMES = {
 
 DEFAULT_M5_MAX_SL: dict[str, float] = {
     "N1": 15.0,
-    "N2": 20.0,
+    "N2": 15.0,
     "N3": 15.0,
     "N4": 15.0,
     "N5": 12.0,
@@ -485,12 +485,12 @@ def backtest_m5_brain(
                 elif hb == -1 and cl[i] < bl and cl[i] < op[i] and e20[i] < e50[i]:
                     try_emit("N1", i, -1, bh + 0.20 * a + sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF & BOS body-close, body {br*100:.0f}%")
 
-        # N2: Pola N Pullback (M5)
-        if br >= 0.50 and rng >= 0.55 * a:
-            if hb == 1 and e20[i] > e50[i] and cl[i] > op[i] and any(lo[k] <= e20[k] + 0.15 * a for k in range(i - 4, i)) and cl[i] > np.max(hi[i - 3 : i]):
-                try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF", cd=5)
-            elif hb == -1 and e20[i] < e50[i] and cl[i] < op[i] and any(hi[k] >= e20[k] - 0.15 * a for k in range(i - 4, i)) and cl[i] < np.min(lo[i - 3 : i]):
-                try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 3-candle searah 4-TF", cd=5)
+        # N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $15
+        if ms5[i] == hb and br >= 0.55 and rng >= 0.55 * a:
+            if hb == 1 and e20[i] > e50[i] and cl[i] > op[i] and any(lo[k] <= e20[k] + 0.15 * a for k in range(i - 4, i)) and cl[i] > np.max(hi[i - 6 : i]):
+                try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close", cd=5)
+            elif hb == -1 and e20[i] < e50[i] and cl[i] < op[i] and any(hi[k] >= e20[k] - 0.15 * a for k in range(i - 4, i)) and cl[i] < np.min(lo[i - 6 : i]):
+                try_emit("N2", i, -1, float(np.max(hi[i - 4 : i + 1])) + 0.30 * a + sp, "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close", cd=5)
 
         # N3: SNR Multi-TF Anchor (M5 + M15/M30/H1/H4 confluence, anchored to HIGHEST TF price, break 2-candle)
         if br >= 0.55 and (
@@ -697,7 +697,7 @@ def evaluate_m5_brain_live(
                 n1_detail = f"Menunggu base M5 rapi ({span_now:.2f}$, ideal {0.8*a5:.2f}–{3.2*a5:.2f}$)"
     out["N1"] = {"triggered": n1_trig, "aba": n1_aba, "detail": n1_detail}
 
-    # --- N2: Pola N Pullback (M5) ---
+    # --- N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $15 ---
     n2_trig = None
     n2_aba = None
     n2_detail = ""
@@ -705,6 +705,8 @@ def evaluate_m5_brain_live(
         n2_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
     elif sp > max_spread:
         n2_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    elif ms5_now != h4_b:
+        n2_detail = f"Menunggu BOS M5 body-close searah {_lbl(h4_b)} (MS M5: {_lbl(ms5_now)})"
     else:
         d_dir = h4_b
         ema_ok = (e20_5 > e50_5) if d_dir == 1 else (e20_5 < e50_5)
@@ -713,12 +715,12 @@ def evaluate_m5_brain_live(
             if d_dir == 1
             else any(hi5[k] >= e20s[k] - 0.15 * a5 for k in range(i_last - 4, i_last))
         )
-        m_hi = float(np.max(hi5[i_last - 3 : i_last]))
-        m_lo = float(np.min(lo5[i_last - 3 : i_last]))
+        m_hi = float(np.max(hi5[i_last - 6 : i_last]))
+        m_lo = float(np.min(lo5[i_last - 6 : i_last]))
         broke = (float(r5["close"]) > m_hi and float(r5["close"]) > float(r5["open"])) if d_dir == 1 else (
             float(r5["close"]) < m_lo and float(r5["close"]) < float(r5["open"])
         )
-        if ema_ok and dipped and broke and br5 >= 0.50 and rng5 >= 0.55 * a5:
+        if ema_ok and dipped and broke and br5 >= 0.55 and rng5 >= 0.55 * a5:
             sl_p = (float(np.min(lo5[i_last - 4 : i_last + 1])) - 0.30 * a5 - sp) if d_dir == 1 else (
                 float(np.max(hi5[i_last - 4 : i_last + 1])) + 0.30 * a5 + sp
             )
@@ -727,21 +729,21 @@ def evaluate_m5_brain_live(
                 n2_trig = {
                     "setup": "N2", "dir": d_dir, "entry": price, "sl": sl_p,
                     "tp2": price + d_dir * tp_rr * risk,
-                    "entry_reason": f"Pola N pullback EMA20 & break 3-candle ({m_hi:.2f}/{m_lo:.2f}) searah 4-TF {_lbl(d_dir)}.",
+                    "entry_reason": f"Pola N pullback EMA20 & break 6-candle ({m_hi:.2f}/{m_lo:.2f}) searah 4-TF & BOS body-close {_lbl(d_dir)}.",
                     "invalidation": f"SL di luar swing pullback {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
                 }
                 n2_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} Pola N pullback M5"
         if n2_trig is None:
-            trig_lvl = float(np.max(hi5[i_last - 2 : i_last + 1])) if d_dir == 1 else float(np.min(lo5[i_last - 2 : i_last + 1]))
+            trig_lvl = float(np.max(hi5[i_last - 5 : i_last + 1])) if d_dir == 1 else float(np.min(lo5[i_last - 5 : i_last + 1]))
             if ema_ok:
-                n2_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} Pola N @ EMA20 {e20_5:.2f} → break {trig_lvl:.2f}"
+                n2_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} Pola N @ EMA20 {e20_5:.2f} → break 6-candle {trig_lvl:.2f}"
                 n2_aba = {
                     "setup": "N2", "name": M5_SETUP_NAMES["N2"],
                     "direction": "BUY" if d_dir == 1 else "SELL",
                     "zone": f"EMA20 M5 ~{e20_5:.2f} → break {trig_lvl:.2f}",
-                    "reason": f"Tren 4-TF {_lbl(d_dir)} aktif; menunggu pullback tipis ke EMA20 lalu lanjut (Pola N).",
-                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} setelah menyentuh EMA20 (body ≥ 50%, biaya ≤ 5%).",
-                    "invalidation": "BATAL jika EMA20/50 M5 berbalik silang atau 4-TF pecah.",
+                    "reason": f"Tren 4-TF & BOS M5 {_lbl(d_dir)} aktif; menunggu pullback tipis ke EMA20 lalu break 6-candle (Pola N).",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} setelah menyentuh EMA20 (BOS body-close, body ≥ 55%, biaya ≤ 5%, SL ≤ $15).",
+                    "invalidation": "BATAL jika EMA20/50 M5 berbalik silang, BOS M5 patah, atau 4-TF pecah.",
                 }
             else:
                 n2_detail = f"EMA20/50 M5 belum searah 4-TF {_lbl(d_dir)}"
