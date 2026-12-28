@@ -11,7 +11,7 @@ Dual-Brain XAUUSDm Engine (v7.0):
     - N4: Sweep + MSS + Retest (M5, H1 strict + M15 aligned, cost_r <= 5%)
 
 Semua 7 slot berjalan INDEPENDEN (1 running tidak memblokir metode lain)
-dengan manajemen exit seragam: TP 1:2.5 + Profit-Lock +0.60R -> +0.15R.
+dengan manajemen exit seragam: TP 1:3.0 + Profit-Lock +0.60R -> +0.15R.
 """
 from __future__ import annotations
 
@@ -223,10 +223,10 @@ class TripleConfig:
     m3_skip_monday: bool = False
     m3_require_ms: bool = True
     m3_max_risk_atr: float = 2.4
-    m3_max_sl_usd: float = 10.00
+    m3_max_sl_usd: float = 8.00
     m3_max_cost_r: float = 0.11
     m3_min_gap_atr: float = 0.70
-    m3_rr: float = 2.5
+    m3_rr: float = 3.0
     m3_max_age_bars: int = 24
     max_spread: float = 0.25
     slippage: float = 0.10
@@ -234,14 +234,14 @@ class TripleConfig:
     m1_base_bars: int = 8
     m1_body_ratio: float = 0.55
     m1_max_sl_usd: float = 12.00
-    m1_rr: float = 2.5
+    m1_rr: float = 3.0
     # M4 (SNR Bounce searah H4) params
     m4_enabled: bool = True
     m4_require_h4: bool = True
     m4_tol: float = 1.50
     m4_max_entry_dist: float = 2.00
     m4_sl_usd: float = 12.00
-    m4_rr: float = 2.5
+    m4_rr: float = 3.0
     m4_max_bars: int = 64
     ms_fractal_k: int = 4
     time_stop_m15: int = 48
@@ -251,7 +251,7 @@ class TripleConfig:
     # Otak 2 (M5) params
     m5_max_spread: float = 0.30
     m5_max_cost_r: float = 0.05
-    m5_rr: float = 2.5
+    m5_rr: float = 3.0
     m5_max_bars: int = 144
 
 
@@ -438,7 +438,7 @@ def backtest_triple_edge(
         br = abs(cl[i] - op[i]) / rng
         eb = float(op[i + 1])
 
-        # M1: Momentum Break Base (24 jam, H4_ALIGNED, cost_r <= 5%, TP 1:2.5 + Lock +0.60R->+0.15R)
+        # M1: Momentum Break Base (24 jam, H4_ALIGNED, cost_r <= 5%, TP 1:3.0 + Lock +0.60R->+0.15R)
         if cfg.m1_hour_start <= hr < cfg.m1_hour_end and i > busy_m1:
             bh = float(np.max(hi[i - cfg.m1_base_bars : i]))
             bl = float(np.min(lo[i - cfg.m1_base_bars : i]))
@@ -478,7 +478,7 @@ def backtest_triple_edge(
                         )
                         busy_m1 = exit_i
 
-        # M3: FVG Pullback (24 jam + Senin, gap >= 0.70 ATR, MS aligned, SL <= 2.4 ATR, cost_r <= 11%, TP 1:2.5 + Lock)
+        # M3: FVG Pullback (24 jam + Senin, gap >= 0.70 ATR, MS aligned, SL <= $8 / 2.4 ATR, cost_r <= 11%, TP 1:3.0 + Lock)
         kept = []
         trig = False
         for d, top, bot, cidx in active_fvgs:
@@ -535,7 +535,7 @@ def backtest_triple_edge(
             kept.append((d, top, bot, cidx))
         active_fvgs = kept
 
-        # M4: SNR Bounce searah H4 (24 jam, SL $12, maks jarak $2.00, TP 1:2.5 + Lock)
+        # M4: SNR Bounce searah H4 (24 jam, SL $12, maks jarak $2.00, TP 1:3.0 + Lock)
         if cfg.m4_enabled and i > busy_m4:
             d4 = 0
             hit_lvl4 = 0.0
@@ -710,7 +710,7 @@ def backtest_triple_edge(
 
 
 class LiveTripleTracker:
-    """Pelacak sinyal live Dual-Brain v7.0: 7 slot independen (M1/M3/M4 + N1/N2/N3/N4) dengan TP 1:2.5 & Profit-Lock."""
+    """Pelacak sinyal live Dual-Brain v7.0: 10 slot independen (M1/M3/M4 + N1–N7) dengan TP 1:3.0 & Profit-Lock."""
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
@@ -854,7 +854,7 @@ class LiveTripleTracker:
                 "lock_price": None,
                 "lock_active": False,
                 "tp": None,
-                "risk_reward": 2.5,
+                "risk_reward": 3.0,
                 "pnl_usd": None,
                 "pnl_r": None,
                 "sl_usd": None,
@@ -877,7 +877,7 @@ class LiveTripleTracker:
             "lock_price": None,
             "lock_active": False,
             "tp": None,
-            "risk_reward": 2.5,
+            "risk_reward": 3.0,
             "pnl_usd": None,
             "pnl_r": None,
             "sl_usd": None,
@@ -1050,7 +1050,7 @@ class LiveTripleTracker:
                             "direction": "BUY" if d15 == 1 else "SELL",
                             "zone": f"Base M15 {bl_now:.2f}–{bh_now:.2f}",
                             "reason": f"Arah H4 {h4_txt} & EMA M15 searah; menunggu breakout konsolidasi (Base) dengan biaya spread ≤ 5%.",
-                            "trigger": f"Entry jika M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 55%, TP 1:2.5, Lock +0.60R→+0.15R).",
+                            "trigger": f"Entry jika M15 close {'>' if d15==1 else '<'} {trig_lvl:.2f} (body ≥ 55%, TP 1:3.0, Lock +0.60R→+0.15R).",
                             "invalidation": f"BATAL jika M15 close menembus luar base ({'<' if d15==1 else '>'} {inv_lvl:.2f}) atau tren H4 berubah.",
                         }
                     else:
@@ -1099,7 +1099,7 @@ class LiveTripleTracker:
                         "direction": fvg_zone["direction"],
                         "zone": f"FVG M15 {fbot:.2f}–{ftop:.2f} (MS {ms_txt})",
                         "reason": f"Ada celah FVG kuat (≥ 0.70×ATR) searah Market Structure {ms_txt} & tidak lawan H4 {h4_txt}.",
-                        "trigger": f"Entry saat retest FVG & close bertahan {fvg_zone['direction']} (SL ≤ 2.4×ATR, TP 1:2.5, Lock +0.60R→+0.15R).",
+                        "trigger": f"Entry saat retest FVG & close bertahan {fvg_zone['direction']} (SL ≤ $8 / 2.4×ATR, TP 1:3.0, Lock +0.60R→+0.15R).",
                         "invalidation": f"BATAL jika M15 close menembus penuh keluar FVG ({'<' if fd==1 else '>'} {inv_f:.2f}).",
                     }
 
@@ -1143,13 +1143,13 @@ class LiveTripleTracker:
                 else:
                     target_lbl = "BUY" if h4_b == 1 else "SELL"
                     target_lvl = f"{near_sup:.2f}" if h4_b == 1 and near_sup is not None else (f"{near_res:.2f}" if h4_b == -1 and near_res is not None else "--")
-                    m4_detail = f"ABA-ABA searah H4 {h4_txt}: {target_lbl} @{target_lvl} (±$1.50, SL ${self.cfg.m4_sl_usd:.0f}, TP 1:2.5)"
+                    m4_detail = f"ABA-ABA searah H4 {h4_txt}: {target_lbl} @{target_lvl} (±$1.50, SL ${self.cfg.m4_sl_usd:.0f}, TP 1:3.0)"
                     m4_aba = {
                         "setup": "M4",
                         "name": SETUP_NAMES["M4"],
                         "direction": target_lbl,
                         "zone": f"{'Support' if h4_b==1 else 'Resistance'} {target_lvl} (±$1.50 • H4 {h4_txt})",
-                        "reason": f"Mengikuti tren H4 {h4_txt} di level {'Support' if h4_b==1 else 'Resistance'} H1/H4 (SL ${self.cfg.m4_sl_usd:.0f}, TP 1:2.5, Lock +0.60R→+0.15R).",
+                        "reason": f"Mengikuti tren H4 {h4_txt} di level {'Support' if h4_b==1 else 'Resistance'} H1/H4 (SL ${self.cfg.m4_sl_usd:.0f}, TP 1:3.0, Lock +0.60R→+0.15R).",
                         "trigger": f"Entry saat M15 menyentuh SNR & close memantul searah H4 (maks jarak ${self.cfg.m4_max_entry_dist:.1f}).",
                         "invalidation": f"BATAL jika M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
                     }

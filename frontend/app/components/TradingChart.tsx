@@ -283,7 +283,7 @@ export default function TradingChart({
             lineWidth: 2,
             lineStyle: LineStyle.Solid,
             axisLabelVisible: true,
-            title: `${prefix}TP (1:${signal.risk_reward ?? 2.5})`,
+            title: `${prefix}TP (1:${signal.risk_reward ?? 3.0})`,
           })
         );
       }

@@ -240,7 +240,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Dual-Brain 10 Slot Independen • TP 1:2.5 &amp; Lock +0.60R→+0.15R</span>
+                <span>Dual-Brain 10 Slot Independen • TP 1:3.0 &amp; Lock +0.60R→+0.15R</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -600,7 +600,7 @@ export default function Home() {
                                 <th className="py-1.5 px-2">TF</th>
                                 <th className="py-1.5 px-2">Entry</th>
                                 <th className="py-1.5 px-2">SL</th>
-                                <th className="py-1.5 px-2">TP (1:2.5)</th>
+                                <th className="py-1.5 px-2">TP (1:3.0)</th>
                                 <th className="py-1.5 px-2">Hasil</th>
                                 <th className="py-1.5 px-2">Alasan Entry</th>
                                 <th className="py-1.5 px-2.5 text-right">PnL (R)</th>
@@ -653,7 +653,7 @@ export default function Home() {
                     );
                   })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
-                      Belum ada riwayat trade live. Setiap sinyal dari 10 slot yang selesai (TP 1:2.5 / Lock +0.15R / SL) akan otomatis tercatat di sini.
+                      Belum ada riwayat trade live. Setiap sinyal dari 10 slot yang selesai (TP 1:3.0 / Lock +0.15R / SL) akan otomatis tercatat di sini.
                     </div>
                   )}
                 </>
@@ -799,7 +799,7 @@ export default function Home() {
                   Status Slot {activeBrain === "M15" ? "Otak 1 (M15)" : "Otak 2 (M5)"}
                 </h2>
                 <span className="text-[10px] font-mono text-slate-500">
-                  TP 1:2.5 • Lock +0.60R→+0.15R
+                  TP 1:3.0 • Lock +0.60R→+0.15R
                 </span>
               </div>
               {(activeBrainSlots.length > 0 ? activeBrainSlots : waitInActive).map((slot) => (
@@ -936,7 +936,7 @@ function RunningSlotCard({
         </div>
         <div className="bg-white border border-emerald-300 rounded-lg p-2">
           <div className="text-[10px] text-emerald-700 font-semibold">
-            TP (1:{slot.risk_reward || 2.5})
+            TP (1:{slot.risk_reward || 3.0})
           </div>
           <div className="font-bold font-mono text-emerald-800">{slot.tp?.toFixed(2) ?? "--"}</div>
         </div>

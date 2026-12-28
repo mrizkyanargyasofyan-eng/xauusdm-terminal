@@ -1,9 +1,9 @@
 """
 Otak 2 — M5 Scalping/Fast Engine (100% standalone from M1/M3/M4):
-  N1: Base Break (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
-  N2: Pola N Pullback (M5, 4-TF + BOS body-close, break 6-candle, body >= 55%, SL <= $15, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
-  N3: SNR H1/H4 Bounce (M5, 4-TF aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
-  N4: Sweep + MSS + Retest (M5, H1+M15 aligned, cost_r <= 5%, TP 1:2.5, Lock +0.60R -> +0.15R)
+  N1: Base Break (M5, 4-TF aligned, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N2: Pola N Pullback (M5, 4-TF + BOS body-close, break 6-candle, body >= 55%, SL <= $12, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N3: SNR H1/H4 Bounce (M5, 4-TF aligned, SL <= $12, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N4: Sweep + MSS + Retest (M5, H1+M15 aligned, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
 
 Zero lookahead: every HTF bias & liquidity pool is shifted by 1 closed bar,
 and every H1/H4 pivot is confirmed causally after k bars.
@@ -27,11 +27,11 @@ M5_SETUP_NAMES = {
 
 DEFAULT_M5_MAX_SL: dict[str, float] = {
     "N1": 15.0,
-    "N2": 15.0,
-    "N3": 15.0,
+    "N2": 12.0,
+    "N3": 12.0,
     "N4": 15.0,
     "N5": 12.0,
-    "N6": 15.0,
+    "N6": 12.0,
     "N7": 15.0,
 }
 
@@ -193,7 +193,7 @@ def backtest_m5_brain(
     slippage: float = 0.10,
     max_spread: float = 0.30,
     max_cost_r: float = 0.05,
-    tp_rr: float = 2.5,
+    tp_rr: float = 3.0,
     lock_trig_r: float = 0.60,
     lock_val_r: float = 0.15,
     max_bars: int = 144,
@@ -485,7 +485,7 @@ def backtest_m5_brain(
                 elif hb == -1 and cl[i] < bl and cl[i] < op[i] and e20[i] < e50[i]:
                     try_emit("N1", i, -1, bh + 0.20 * a + sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF & BOS body-close, body {br*100:.0f}%")
 
-        # N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $15
+        # N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $12
         if ms5[i] == hb and br >= 0.55 and rng >= 0.55 * a:
             if hb == 1 and e20[i] > e50[i] and cl[i] > op[i] and any(lo[k] <= e20[k] + 0.15 * a for k in range(i - 4, i)) and cl[i] > np.max(hi[i - 6 : i]):
                 try_emit("N2", i, 1, float(np.min(lo[i - 4 : i + 1])) - 0.30 * a - sp, "Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close", cd=5)
@@ -588,7 +588,7 @@ def evaluate_m5_brain_live(
     slippage: float = 0.10,
     max_spread: float = 0.30,
     max_cost_r: float = 0.05,
-    tp_rr: float = 2.5,
+    tp_rr: float = 3.0,
     max_sl_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Evaluate live triggers & ABA-ABA for all 7 Otak-2 M5 slots (N1-N7)."""
@@ -690,14 +690,14 @@ def evaluate_m5_brain_live(
                     "direction": "BUY" if d_dir == 1 else "SELL",
                     "zone": f"Base M5 {bl_now:.2f}–{bh_now:.2f}",
                     "reason": f"Tren 4-TF & BOS body-close M5 seragam {_lbl(d_dir)}; menunggu breakout base dengan biaya ≤ 5%.",
-                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 60%, SL ≤ ${sl_caps['N1']:.0f}, TP 1:2.5).",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 60%, SL ≤ ${sl_caps['N1']:.0f}, TP 1:3.0).",
                     "invalidation": f"BATAL jika M5 close menembus keluar ({'<' if d_dir==1 else '>'} {inv_lvl:.2f}) atau 4-TF pecah.",
                 }
             else:
                 n1_detail = f"Menunggu base M5 rapi ({span_now:.2f}$, ideal {0.8*a5:.2f}–{3.2*a5:.2f}$)"
     out["N1"] = {"triggered": n1_trig, "aba": n1_aba, "detail": n1_detail}
 
-    # --- N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $15 ---
+    # --- N2: Pola N Pullback (M5) — #8: BOS body-close, break 6-candle, body >= 55%, SL <= $12 ---
     n2_trig = None
     n2_aba = None
     n2_detail = ""
@@ -742,7 +742,7 @@ def evaluate_m5_brain_live(
                     "direction": "BUY" if d_dir == 1 else "SELL",
                     "zone": f"EMA20 M5 ~{e20_5:.2f} → break {trig_lvl:.2f}",
                     "reason": f"Tren 4-TF & BOS M5 {_lbl(d_dir)} aktif; menunggu pullback tipis ke EMA20 lalu break 6-candle (Pola N).",
-                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} setelah menyentuh EMA20 (BOS body-close, body ≥ 55%, biaya ≤ 5%, SL ≤ $15).",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} setelah menyentuh EMA20 (BOS body-close, body ≥ 55%, biaya ≤ 5%, SL ≤ $12).",
                     "invalidation": "BATAL jika EMA20/50 M5 berbalik silang, BOS M5 patah, atau 4-TF pecah.",
                 }
             else:
@@ -948,7 +948,7 @@ def evaluate_m5_brain_live(
                 n5_detail = f"Menunggu base kecil 4-candle (≤$8) nempel S/R M30/H1/H4 (4-TF {_lbl(d_dir)})"
     out["N5"] = {"triggered": n5_trig, "aba": n5_aba, "detail": n5_detail}
 
-    # --- N6: BOS/CHoCH + Order Block Retest (M5, 4-TF, SL <= $15) ---
+    # --- N6: BOS/CHoCH + Order Block Retest (M5, 4-TF, SL <= $12) ---
     n6_trig = None
     n6_aba = None
     n6_detail = ""
