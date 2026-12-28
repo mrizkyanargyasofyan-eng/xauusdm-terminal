@@ -21,6 +21,8 @@ M5_SETUP_NAMES = {
     "N3": "N3: SNR Multi-TF Anchor (M5)",
     "N4": "N4: Sweep + MSS + Retest (M5)",
     "N5": "N5: Base Kecil + SNR (M5)",
+    "N6": "N6: BOS/CHoCH + OB (M5)",
+    "N7": "N7: DB/DT + Grab + Breaker (M5)",
 }
 
 DEFAULT_M5_MAX_SL: dict[str, float] = {
@@ -29,6 +31,8 @@ DEFAULT_M5_MAX_SL: dict[str, float] = {
     "N3": 15.0,
     "N4": 15.0,
     "N5": 12.0,
+    "N6": 15.0,
+    "N7": 15.0,
 }
 
 TF_RANK_NAMES = {1: "M5", 2: "M15", 3: "M30", 4: "H1", 5: "H4"}
@@ -70,6 +74,41 @@ def _get_pivots_causal(hi: np.ndarray, lo: np.ndarray, k: int = 3) -> tuple[list
         if lo[i] == np.min(wl) and np.sum(wl == lo[i]) == 1:
             pl.append((i + k, i, float(lo[i])))
     return ph, pl
+
+
+def _compute_strict_bos_ms(
+    hi: np.ndarray,
+    lo: np.ndarray,
+    cl: np.ndarray,
+    k: int = 4,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Causal Market Structure (#10 Wicks Don't Count: BODY CLOSE ONLY beyond confirmed swings)."""
+    n = len(cl)
+    ph = np.full(n, np.nan)
+    pl = np.full(n, np.nan)
+    for i in range(k, n - k):
+        wh = hi[i - k : i + k + 1]
+        wl = lo[i - k : i + k + 1]
+        if hi[i] == np.max(wh) and np.sum(wh == hi[i]) == 1:
+            ph[i + k] = hi[i]
+        if lo[i] == np.min(wl) and np.sum(wl == lo[i]) == 1:
+            pl[i + k] = lo[i]
+
+    ms = np.zeros(n, dtype=int)
+    last_sh = last_sl = np.nan
+    cur = 0
+    for i in range(min(30, n), n):
+        if not np.isnan(ph[i]):
+            last_sh = ph[i]
+        if not np.isnan(pl[i]):
+            last_sl = pl[i]
+        if not np.isnan(last_sh) and not np.isnan(last_sl):
+            if cl[i] > last_sh and cl[i - 1] <= last_sh:
+                cur = 1
+            elif cl[i] < last_sl and cl[i - 1] >= last_sl:
+                cur = -1
+        ms[i] = cur
+    return ms, ph, pl
 
 
 def _build_mtf_pivs(
@@ -160,7 +199,7 @@ def backtest_m5_brain(
     max_bars: int = 144,
     max_sl_map: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run independent 5-slot backtest for Otak 2 (N1-N5) over full history."""
+    """Run independent 7-slot backtest for Otak 2 (N1-N7) over full history."""
     if df_m5_raw.empty or df_m15_raw.empty or df_m30_raw.empty or df_h1_raw.empty or df_h4_raw.empty:
         return []
     sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
@@ -200,8 +239,15 @@ def backtest_m5_brain(
     piv_ptr = 0
     s_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
     r_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
-    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1}
-    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1}
+    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1}
+    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1}
+    ms5, ph5, pl5 = _compute_strict_bos_ms(hi, lo, cl, k=4)
+    ob_last_sh = ob_last_sl = np.nan
+    obs_n6: list[tuple[int, float, float, int]] = []
+    n7_lows: list[tuple[int, float]] = []
+    n7_highs: list[tuple[int, float]] = []
+    n7_sw: tuple[int, float, float, int] | None = None
+    n7_rt: tuple[int, float, float, int] | None = None
     sweep_state: dict[str, Any] | None = None
     retest_state: dict[str, Any] | None = None
     trades: list[dict[str, Any]] = []
@@ -322,19 +368,118 @@ def backtest_m5_brain(
                         )
                         retest_state = None
 
-        # --- N1, N2, N3 require 4-TF alignment (H4 + H1 + M30 + M15) ---
+        # Update N6 (BOS/CHoCH + OB) & N7 (DB/DT + Grab + Breaker) state machines causally on every bar
+        if not np.isnan(ph5[i]):
+            ob_last_sh = float(ph5[i])
+            n7_highs = (n7_highs + [(i, float(ph5[i]))])[-10:]
+        if not np.isnan(pl5[i]):
+            ob_last_sl = float(pl5[i])
+            n7_lows = (n7_lows + [(i, float(pl5[i]))])[-10:]
+
+        # N6 event detection (#10 body close ONLY)
+        ev_n6 = 0
+        if not np.isnan(ob_last_sh) and cl[i] > ob_last_sh and cl[i - 1] <= ob_last_sh:
+            ev_n6 = 1
+            ob_last_sh = np.nan
+        elif not np.isnan(ob_last_sl) and cl[i] < ob_last_sl and cl[i - 1] >= ob_last_sl:
+            ev_n6 = -1
+            ob_last_sl = np.nan
+        if ev_n6 != 0:
+            for k in range(i - 1, max(1, i - 10), -1):
+                if (ev_n6 == 1 and cl[k] < op[k]) or (ev_n6 == -1 and cl[k] > op[k]):
+                    top_ob, bot_ob = float(hi[k]), float(lo[k])
+                    if 0.3 <= (top_ob - bot_ob) <= 8.0:
+                        obs_n6.append((ev_n6, top_ob, bot_ob, i + 20))
+                    break
+
+        # N6 retest check (4-TF aligned)
+        if sp <= max_spread and obs_n6:
+            kept_obs: list[tuple[int, float, float, int]] = []
+            fired_n6 = False
+            for od, top_ob, bot_ob, exp_i in obs_n6:
+                if i > exp_i or (od == 1 and cl[i] < bot_ob) or (od == -1 and cl[i] > top_ob):
+                    continue
+                if (
+                    not fired_n6
+                    and i > free_slot["N6"]
+                    and hb != 0
+                    and (hb == h1v == m30v == m15v == od)
+                    and (
+                        (od == 1 and lo[i] <= top_ob and cl[i] > bot_ob and cl[i] > op[i])
+                        or (od == -1 and hi[i] >= bot_ob and cl[i] < top_ob and cl[i] < op[i])
+                    )
+                ):
+                    sl_p = (bot_ob - 0.20 * a - sp) if od == 1 else (top_ob + 0.20 * a + sp)
+                    if try_emit(
+                        "N6",
+                        i,
+                        od,
+                        sl_p,
+                        f"Retest Order Block {bot_ob:.2f}–{top_ob:.2f} pasca BOS/CHoCH body-close searah 4-TF",
+                        mb=120,
+                    ):
+                        fired_n6 = True
+                        continue
+                kept_obs.append((od, top_ob, bot_ob, exp_i))
+            obs_n6 = kept_obs[-6:]
+
+        # N7 (#4 DB/DT + Liquidity Grab + Breakout + Breaker Retest)
+        if len(n7_lows) >= 2 and i > free_slot["N7"]:
+            l1i, l1p = n7_lows[-2]
+            l2i, l2p = n7_lows[-1]
+            if 5 <= (l2i - l1i) <= 45 and abs(l2p - l1p) <= max(0.8 * a, 1.5) and lo[i] < min(l1p, l2p) and cl[i] > min(l1p, l2p):
+                n7_sw = (1, float(lo[i]), float(np.max(hi[l1i : i + 1])), i + 14)
+        if len(n7_highs) >= 2 and i > free_slot["N7"] and n7_sw is None:
+            h1i, h1p = n7_highs[-2]
+            h2i, h2p = n7_highs[-1]
+            if 5 <= (h2i - h1i) <= 45 and abs(h2p - h1p) <= max(0.8 * a, 1.5) and hi[i] > max(h1p, h2p) and cl[i] < max(h1p, h2p):
+                n7_sw = (-1, float(hi[i]), float(np.min(lo[h1i : i + 1])), i + 14)
+        if n7_sw is not None:
+            sd7, ext7, brk7, exp7 = n7_sw
+            if i > exp7:
+                n7_sw = None
+            else:
+                if sd7 == 1 and lo[i] < ext7:
+                    ext7 = float(lo[i])
+                elif sd7 == -1 and hi[i] > ext7:
+                    ext7 = float(hi[i])
+                n7_sw = (sd7, ext7, brk7, exp7)
+                if (sd7 == 1 and cl[i] > brk7) or (sd7 == -1 and cl[i] < brk7):
+                    n7_rt = (sd7, ext7, brk7, i + 18)
+                    n7_sw = None
+        if n7_rt is not None:
+            rd7, ext7, brk7, exp7 = n7_rt
+            if i > exp7 or (rd7 == 1 and cl[i] < ext7) or (rd7 == -1 and cl[i] > ext7):
+                n7_rt = None
+            elif (
+                (rd7 == 1 and lo[i] <= brk7 + 0.35 * a and cl[i] > brk7 and cl[i] > op[i])
+                or (rd7 == -1 and hi[i] >= brk7 - 0.35 * a and cl[i] < brk7 and cl[i] < op[i])
+            ):
+                if sp <= max_spread and hb != 0 and (hb == h1v == m30v == m15v == rd7):
+                    sl_p = (ext7 - 0.20 * a - sp) if rd7 == 1 else (ext7 + 0.20 * a + sp)
+                    try_emit(
+                        "N7",
+                        i,
+                        rd7,
+                        sl_p,
+                        f"{'Double Bottom' if rd7==1 else 'Double Top'} + liquidity grab + retest breaker {brk7:.2f} searah 4-TF",
+                        mb=120,
+                    )
+                n7_rt = None
+
+        # --- N1, N2, N3, N5 require 4-TF alignment (H4 + H1 + M30 + M15) ---
         if sp > max_spread or hb == 0 or not (hb == h1v == m30v == m15v):
             continue
 
-        # N1: Base Break (M5 8-bar)
-        if br >= 0.60 and 0.7 * a <= rng <= 2.4 * a:
+        # N1: Base Break (M5 8-bar) + #10 Strict M5 BOS body-close filter
+        if ms5[i] == hb and br >= 0.60 and 0.7 * a <= rng <= 2.4 * a:
             bh = float(np.max(hi[i - 8 : i]))
             bl = float(np.min(lo[i - 8 : i]))
             if 0.8 * a <= (bh - bl) <= 3.2 * a:
                 if hb == 1 and cl[i] > bh and cl[i] > op[i] and e20[i] > e50[i]:
-                    try_emit("N1", i, 1, bl - 0.20 * a - sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF, body {br*100:.0f}%")
+                    try_emit("N1", i, 1, bl - 0.20 * a - sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF & BOS body-close, body {br*100:.0f}%")
                 elif hb == -1 and cl[i] < bl and cl[i] < op[i] and e20[i] < e50[i]:
-                    try_emit("N1", i, -1, bh + 0.20 * a + sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF, body {br*100:.0f}%")
+                    try_emit("N1", i, -1, bh + 0.20 * a + sp, f"Break Base M5 {bl:.2f}–{bh:.2f} searah 4-TF & BOS body-close, body {br*100:.0f}%")
 
         # N2: Pola N Pullback (M5)
         if br >= 0.50 and rng >= 0.55 * a:
@@ -442,7 +587,7 @@ def evaluate_m5_brain_live(
     tp_rr: float = 2.5,
     max_sl_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate live triggers & ABA-ABA for all 5 Otak-2 M5 slots (N1-N5)."""
+    """Evaluate live triggers & ABA-ABA for all 7 Otak-2 M5 slots (N1-N7)."""
     sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
     d5 = df_m5_raw.iloc[-180:].copy()
     d5["atr"] = _atr14(d5).clip(lower=0.2)
@@ -469,6 +614,8 @@ def evaluate_m5_brain_live(
     op5, hi5, lo5, cl5 = d5["open"].values, d5["high"].values, d5["low"].values, d5["close"].values
     e20s = d5["e20"].values
     i_last = len(d5) - 2
+    ms5_live, ph5_live, pl5_live = _compute_strict_bos_ms(hi5[: i_last + 1], lo5[: i_last + 1], cl5[: i_last + 1], k=4)
+    ms5_now = int(ms5_live[-1]) if len(ms5_live) else 0
 
     # Base M5 8-bar (prev for trigger, now for ABA-ABA)
     bh_prev = float(np.max(hi5[i_last - 8 : i_last]))
@@ -501,7 +648,7 @@ def evaluate_m5_brain_live(
 
     out: dict[str, dict[str, Any]] = {}
 
-    # --- N1: Base Break (M5) ---
+    # --- N1: Base Break (M5) + #10 Strict M5 BOS body-close ---
     n1_trig = None
     n1_aba = None
     n1_detail = ""
@@ -509,6 +656,8 @@ def evaluate_m5_brain_live(
         n1_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
     elif sp > max_spread:
         n1_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    elif ms5_now != h4_b:
+        n1_detail = f"Menunggu BOS M5 body-close searah {_lbl(h4_b)} (MS M5: {_lbl(ms5_now)})"
     else:
         d_dir = h4_b
         span_prev = bh_prev - bl_prev
@@ -522,7 +671,7 @@ def evaluate_m5_brain_live(
                     n1_trig = {
                         "setup": "N1", "dir": d_dir, "entry": price, "sl": sl_p,
                         "tp2": price + d_dir * tp_rr * risk,
-                        "entry_reason": f"Break Base M5 {bl_prev:.2f}–{bh_prev:.2f} searah 4-TF {_lbl(d_dir)}, body {br5*100:.0f}%, biaya ≤5%.",
+                        "entry_reason": f"Break Base M5 {bl_prev:.2f}–{bh_prev:.2f} searah 4-TF & BOS body-close {_lbl(d_dir)}, body {br5*100:.0f}%, biaya ≤5%.",
                         "invalidation": f"SL di luar base {sl_p:.2f} • Lock otomatis +0.15R di +0.60R • Tutup otomatis.",
                     }
                     n1_detail = f"TERPICU {'BUY' if d_dir==1 else 'SELL'} break base M5 {bl_prev:.2f}–{bh_prev:.2f}"
@@ -531,13 +680,13 @@ def evaluate_m5_brain_live(
             trig_lvl = bh_now if d_dir == 1 else bl_now
             inv_lvl = bl_now if d_dir == 1 else bh_now
             if 0.8 * a5 <= span_now <= 3.2 * a5:
-                n1_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} M5 {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (4-TF {_lbl(d_dir)})"
+                n1_detail = f"ABA-ABA {'BUY' if d_dir==1 else 'SELL'} M5 {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (4-TF & BOS {_lbl(d_dir)})"
                 n1_aba = {
                     "setup": "N1", "name": M5_SETUP_NAMES["N1"],
                     "direction": "BUY" if d_dir == 1 else "SELL",
                     "zone": f"Base M5 {bl_now:.2f}–{bh_now:.2f}",
-                    "reason": f"Tren 4-TF seragam {_lbl(d_dir)}; menunggu breakout base M5 dengan biaya spread ≤ 5%.",
-                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 60%, SL ≥ $2, Lock +0.60R→+0.15R, TP 1:2.5).",
+                    "reason": f"Tren 4-TF & BOS body-close M5 seragam {_lbl(d_dir)}; menunggu breakout base dengan biaya ≤ 5%.",
+                    "trigger": f"Entry saat M5 close {'>' if d_dir==1 else '<'} {trig_lvl:.2f} (body ≥ 60%, SL ≤ ${sl_caps['N1']:.0f}, TP 1:2.5).",
                     "invalidation": f"BATAL jika M5 close menembus keluar ({'<' if d_dir==1 else '>'} {inv_lvl:.2f}) atau 4-TF pecah.",
                 }
             else:
@@ -792,6 +941,156 @@ def evaluate_m5_brain_live(
             else:
                 n5_detail = f"Menunggu base kecil 4-candle (≤$8) nempel S/R M30/H1/H4 (4-TF {_lbl(d_dir)})"
     out["N5"] = {"triggered": n5_trig, "aba": n5_aba, "detail": n5_detail}
+
+    # --- N6: BOS/CHoCH + Order Block Retest (M5, 4-TF, SL <= $15) ---
+    n6_trig = None
+    n6_aba = None
+    n6_detail = ""
+    if not four_tf_ok:
+        n6_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n6_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        sh_live = sl_live = np.nan
+        obs_live: list[tuple[int, float, float, int]] = []
+        for k in range(30, i_last + 1):
+            if not np.isnan(ph5_live[k]):
+                sh_live = float(ph5_live[k])
+            if not np.isnan(pl5_live[k]):
+                sl_live = float(pl5_live[k])
+            ev = 0
+            if not np.isnan(sh_live) and cl5[k] > sh_live and cl5[k - 1] <= sh_live:
+                ev = 1
+                sh_live = np.nan
+            elif not np.isnan(sl_live) and cl5[k] < sl_live and cl5[k - 1] >= sl_live:
+                ev = -1
+                sl_live = np.nan
+            if ev != 0:
+                for q in range(k - 1, max(1, k - 10), -1):
+                    if (ev == 1 and cl5[q] < op5[q]) or (ev == -1 and cl5[q] > op5[q]):
+                        tb, bb = float(hi5[q]), float(lo5[q])
+                        if 0.3 <= (tb - bb) <= 8.0:
+                            obs_live.append((ev, tb, bb, k + 20))
+                        break
+            kept_l: list[tuple[int, float, float, int]] = []
+            for od, tb, bb, ex in obs_live:
+                if k > ex or (od == 1 and cl5[k] < bb) or (od == -1 and cl5[k] > tb):
+                    continue
+                if k == i_last and od == d_dir and n6_trig is None:
+                    touched = (od == 1 and lo5[k] <= tb and cl5[k] > bb and cl5[k] > op5[k]) or (
+                        od == -1 and hi5[k] >= bb and cl5[k] < tb and cl5[k] < op5[k]
+                    )
+                    if touched:
+                        sl_p = (bb - 0.20 * a5 - sp) if od == 1 else (tb + 0.20 * a5 + sp)
+                        risk_raw = od * (price - sl_p)
+                        if 2.0 <= risk_raw <= sl_caps["N6"] and (sp + slippage) / risk_raw <= max_cost_r:
+                            n6_trig = {
+                                "setup": "N6", "dir": od, "entry": price, "sl": sl_p,
+                                "tp2": price + od * tp_rr * risk_raw,
+                                "entry_reason": f"Retest Order Block {bb:.2f}–{tb:.2f} pasca BOS/CHoCH body-close searah 4-TF {_lbl(od)}.",
+                                "invalidation": f"SL di luar OB {sl_p:.2f} (maks ${sl_caps['N6']:.0f}) • Lock +0.15R di +0.60R • Tutup otomatis.",
+                            }
+                            n6_detail = f"TERPICU {'BUY' if od==1 else 'SELL'} OB {bb:.2f}–{tb:.2f}"
+                            continue
+                kept_l.append((od, tb, bb, ex))
+            obs_live = kept_l[-6:]
+        if n6_trig is None:
+            valid_ob = [o for o in obs_live if o[0] == d_dir]
+            if valid_ob:
+                od, tb, bb, _ = valid_ob[-1]
+                n6_detail = f"ABA-ABA {'BUY' if od==1 else 'SELL'} Order Block {bb:.2f}–{tb:.2f} (4-TF {_lbl(od)})"
+                n6_aba = {
+                    "setup": "N6", "name": M5_SETUP_NAMES["N6"],
+                    "direction": "BUY" if od == 1 else "SELL",
+                    "zone": f"Order Block M5 {bb:.2f}–{tb:.2f}",
+                    "reason": f"BOS/CHoCH body-close sudah valid searah 4-TF {_lbl(od)}; menunggu retest Order Block.",
+                    "trigger": f"Entry saat M5 menyentuh OB & close konfirmasi {'BUY' if od==1 else 'SELL'} (SL ≤ ${sl_caps['N6']:.0f}, biaya ≤ 5%).",
+                    "invalidation": f"BATAL jika M5 close menembus penuh {'<' if od==1 else '>'} {bb if od==1 else tb:.2f}.",
+                }
+            else:
+                n6_detail = f"Menunggu BOS/CHoCH body-close & Order Block searah 4-TF {_lbl(d_dir)}"
+    out["N6"] = {"triggered": n6_trig, "aba": n6_aba, "detail": n6_detail}
+
+    # --- N7: Double Bottom/Top + Liquidity Grab + Breaker Retest (M5, 4-TF, SL <= $15) ---
+    n7_trig = None
+    n7_aba = None
+    n7_detail = ""
+    if not four_tf_ok:
+        n7_detail = f"Menunggu 4-TF searah ({four_tf_txt})"
+    elif sp > max_spread:
+        n7_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        d_dir = h4_b
+        lo_list: list[tuple[int, float]] = []
+        hi_list: list[tuple[int, float]] = []
+        sw7: tuple[int, float, float, int] | None = None
+        rt7: tuple[int, float, float, int] | None = None
+        for k in range(30, i_last + 1):
+            if not np.isnan(pl5_live[k]):
+                lo_list = (lo_list + [(k, float(pl5_live[k]))])[-10:]
+            if not np.isnan(ph5_live[k]):
+                hi_list = (hi_list + [(k, float(ph5_live[k]))])[-10:]
+            if d_dir == 1 and len(lo_list) >= 2:
+                l1i, l1p = lo_list[-2]
+                l2i, l2p = lo_list[-1]
+                if 5 <= (l2i - l1i) <= 45 and abs(l2p - l1p) <= max(0.8 * a5, 1.5) and lo5[k] < min(l1p, l2p) and cl5[k] > min(l1p, l2p):
+                    sw7 = (1, float(lo5[k]), float(np.max(hi5[l1i : k + 1])), k + 14)
+            elif d_dir == -1 and len(hi_list) >= 2:
+                h1i, h1p = hi_list[-2]
+                h2i, h2p = hi_list[-1]
+                if 5 <= (h2i - h1i) <= 45 and abs(h2p - h1p) <= max(0.8 * a5, 1.5) and hi5[k] > max(h1p, h2p) and cl5[k] < max(h1p, h2p):
+                    sw7 = (-1, float(hi5[k]), float(np.min(lo5[h1i : k + 1])), k + 14)
+            if sw7 is not None:
+                sd7, ext7, brk7, exp7 = sw7
+                if k > exp7:
+                    sw7 = None
+                else:
+                    if sd7 == 1 and lo5[k] < ext7:
+                        ext7 = float(lo5[k])
+                    elif sd7 == -1 and hi5[k] > ext7:
+                        ext7 = float(hi5[k])
+                    sw7 = (sd7, ext7, brk7, exp7)
+                    if (sd7 == 1 and cl5[k] > brk7) or (sd7 == -1 and cl5[k] < brk7):
+                        rt7 = (sd7, ext7, brk7, k + 18)
+                        sw7 = None
+            if rt7 is not None:
+                rd7, ext7, brk7, exp7 = rt7
+                if k > exp7 or (rd7 == 1 and cl5[k] < ext7) or (rd7 == -1 and cl5[k] > ext7):
+                    rt7 = None
+                elif k == i_last:
+                    retested = (
+                        rd7 == 1 and lo5[k] <= brk7 + 0.35 * a5 and cl5[k] > brk7 and cl5[k] > op5[k]
+                    ) or (
+                        rd7 == -1 and hi5[k] >= brk7 - 0.35 * a5 and cl5[k] < brk7 and cl5[k] < op5[k]
+                    )
+                    if retested:
+                        sl_p = (ext7 - 0.20 * a5 - sp) if rd7 == 1 else (ext7 + 0.20 * a5 + sp)
+                        risk_raw = rd7 * (price - sl_p)
+                        if 2.0 <= risk_raw <= sl_caps["N7"] and (sp + slippage) / risk_raw <= max_cost_r:
+                            n7_trig = {
+                                "setup": "N7", "dir": rd7, "entry": price, "sl": sl_p,
+                                "tp2": price + rd7 * tp_rr * risk_raw,
+                                "entry_reason": f"{'Double Bottom' if rd7==1 else 'Double Top'} + liquidity grab + retest breaker {brk7:.2f} searah 4-TF {_lbl(rd7)}.",
+                                "invalidation": f"SL di luar ekor grab {sl_p:.2f} (maks ${sl_caps['N7']:.0f}) • Lock +0.15R di +0.60R • Tutup otomatis.",
+                            }
+                            n7_detail = f"TERPICU {'BUY' if rd7==1 else 'SELL'} Breaker {brk7:.2f}"
+                            rt7 = None
+        if n7_trig is None:
+            if rt7 is not None:
+                rd7, ext7, brk7, _ = rt7
+                n7_detail = f"ABA-ABA Retest Breaker {brk7:.2f} ({'BUY' if rd7==1 else 'SELL'}, batal tembus {ext7:.2f})"
+                n7_aba = {
+                    "setup": "N7", "name": M5_SETUP_NAMES["N7"],
+                    "direction": "BUY" if rd7 == 1 else "SELL",
+                    "zone": f"Breaker Block {brk7:.2f} (ekor grab {ext7:.2f})",
+                    "reason": f"{'Double Bottom' if rd7==1 else 'Double Top'} + liquidity grab & breakout sudah valid searah 4-TF {_lbl(rd7)}.",
+                    "trigger": f"Entry saat M5 retest {brk7:.2f} & close konfirmasi {'BUY' if rd7==1 else 'SELL'} (SL ≤ ${sl_caps['N7']:.0f}).",
+                    "invalidation": f"BATAL jika M5 close menembus ekor liquidity grab {ext7:.2f}.",
+                }
+            else:
+                n7_detail = f"Menunggu {'Double Bottom' if d_dir==1 else 'Double Top'} + grab + breakout searah 4-TF {_lbl(d_dir)}"
+    out["N7"] = {"triggered": n7_trig, "aba": n7_aba, "detail": n7_detail}
 
     return {
         "slots": out,

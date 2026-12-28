@@ -35,7 +35,7 @@ LEGACY_LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "l
 RUNNING_SLOTS_PATH = LIVE_DATA_DIR / "running_slots.json"
 
 M15_SETUP_IDS = ("M1", "M3", "M4")
-M5_SETUP_IDS = ("N1", "N2", "N3", "N4", "N5")
+M5_SETUP_IDS = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
 ALL_SETUP_IDS = M15_SETUP_IDS + M5_SETUP_IDS
 
 SETUP_NAMES = {
@@ -54,11 +54,13 @@ SETUP_BRAIN = {
     "N3": "M5",
     "N4": "M5",
     "N5": "M5",
+    "N6": "M5",
+    "N7": "M5",
 }
 
 BRAIN_LABELS = {
     "M15": "Otak 1: M15 (M1/M3/M4)",
-    "M5": "Otak 2: M5 (N1–N5)",
+    "M5": "Otak 2: M5 (N1–N7)",
 }
 
 
