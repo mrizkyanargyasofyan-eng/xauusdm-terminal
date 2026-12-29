@@ -16,7 +16,7 @@ dengan manajemen exit seragam: TP 1:3.0 + Profit-Lock +0.60R -> +0.15R.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -174,6 +174,32 @@ def get_live_trades_stats() -> dict[str, Any]:
             }
         )
 
+    # Hitung jumlah hari kerja (Sen–Jum) sejak trade pertama s/d hari ini (WIB, UTC+7)
+    wib_tz = timezone(timedelta(hours=7))
+    trade_dates: list[Any] = []
+    for t in trades:
+        try:
+            dt = datetime.fromisoformat(str(t.get("time_iso", "")).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            trade_dates.append(dt.astimezone(wib_tz).date())
+        except Exception:
+            if t.get("timestamp"):
+                trade_dates.append(datetime.fromtimestamp(float(t["timestamp"]), tz=wib_tz).date())
+    today_wib = datetime.now(wib_tz).date()
+    if trade_dates:
+        start_d = min(trade_dates)
+        end_d = max(max(trade_dates), today_wib)
+        wk_days = 0
+        cur_d = start_d
+        while cur_d <= end_d:
+            if cur_d.weekday() < 5:
+                wk_days += 1
+            cur_d += timedelta(days=1)
+        trading_days = max(wk_days, len({d for d in trade_dates}), 1)
+    else:
+        trading_days = 1
+
     by_brain = []
     for bid in ("M15", "M5"):
         sub = [t for t in trades if (t.get("brain") or SETUP_BRAIN.get(t["setup"], "M15")) == bid]
@@ -187,7 +213,7 @@ def get_live_trades_stats() -> dict[str, Any]:
                 "brain": bid,
                 "name": BRAIN_LABELS[bid],
                 "trades": len(sub),
-                "trades_per_day": round(len(sub), 2),
+                "trades_per_day": round(len(sub) / trading_days, 2),
                 "wr": round(sum(int(t["win"]) for t in sub) / len(sub) * 100.0, 1),
                 "pf": round(gp_b / gl_b, 2) if gl_b > 0 else (99.0 if gp_b > 0 else 0.0),
                 "net_r": round(float(srs.sum()), 2),
@@ -204,7 +230,7 @@ def get_live_trades_stats() -> dict[str, Any]:
         "net_r": round(float(rs.sum()), 2),
         "expectancy_r": round(float(rs.mean()), 3),
         "max_drawdown_r": round(max_dd, 2),
-        "trades_per_day": round(n, 2),
+        "trades_per_day": round(n / trading_days, 2),
         "by_setup": by_setup,
         "by_brain": by_brain,
         "by_year": [],
