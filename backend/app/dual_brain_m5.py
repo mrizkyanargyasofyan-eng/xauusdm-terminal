@@ -5,6 +5,12 @@ Otak 2 — M5 Scalping/Fast Engine (100% standalone from M1/M3/M4):
   N3: SNR H1/H4 Bounce (M5, 4-TF aligned, SL <= $12, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
   N4: Sweep + MSS + Retest (M5, H1+M15 aligned, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
 
+  N5: Base Kecil + SNR (M5, 4-TF aligned, SL <= $12, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N6: BOS/CHoCH + OB Retest (M5, 4-TF aligned, SL <= $12, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N7: DB/DT + Liquidity Grab + Breaker Retest (M5, 4-TF aligned, SL <= $15, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N8: Trendline 3-Touch Break (M5, H4 aligned, body >= 55%, SL swing <= $15, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+  N9: Trendline M15 3-Touch M5clean -> M5 Break (H4 aligned, body >= 55%, SL swing <= $15, cost_r <= 5%, TP 1:3.0, Lock +0.60R -> +0.15R)
+
 Zero lookahead: every HTF bias & liquidity pool is shifted by 1 closed bar,
 and every H1/H4 pivot is confirmed causally after k bars.
 """
@@ -23,6 +29,8 @@ M5_SETUP_NAMES = {
     "N5": "N5: Base Kecil + SNR (M5)",
     "N6": "N6: BOS/CHoCH + OB (M5)",
     "N7": "N7: DB/DT + Grab + Breaker (M5)",
+    "N8": "N8: Trendline 3-Touch Break (M5)",
+    "N9": "N9: Trendline M15→M5 Break",
 }
 
 DEFAULT_M5_MAX_SL: dict[str, float] = {
@@ -33,6 +41,8 @@ DEFAULT_M5_MAX_SL: dict[str, float] = {
     "N5": 12.0,
     "N6": 12.0,
     "N7": 15.0,
+    "N8": 15.0,
+    "N9": 15.0,
 }
 
 TF_RANK_NAMES = {1: "M5", 2: "M15", 3: "M30", 4: "H1", 5: "H4"}
@@ -109,6 +119,101 @@ def _compute_strict_bos_ms(
                 cur = -1
         ms[i] = cur
     return ms, ph, pl
+
+
+def _to_unix_s(idx: pd.DatetimeIndex) -> np.ndarray:
+    epoch = pd.Timestamp("1970-01-01", tz=idx.tz) if idx.tz is not None else pd.Timestamp("1970-01-01")
+    return ((idx - epoch) // pd.Timedelta(seconds=1)).to_numpy(dtype=np.int64)
+
+
+def _causal_pivots_arr(hi: np.ndarray, lo: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    n = len(hi)
+    ph = np.full(n, np.nan)
+    pl = np.full(n, np.nan)
+    for i in range(k, n - k):
+        wh, wl = hi[i - k : i + k + 1], lo[i - k : i + k + 1]
+        if hi[i] == np.max(wh) and np.sum(wh == hi[i]) == 1:
+            ph[i + k] = hi[i]
+        if lo[i] == np.min(wl) and np.sum(wl == lo[i]) == 1:
+            pl[i + k] = lo[i]
+    return ph, pl
+
+
+def _has_3rd_touch(
+    p1i: int,
+    p1y: float,
+    slope_b: float,
+    p2i: int,
+    arr_hl: np.ndarray,
+    is_res: bool,
+    a_val: float,
+    min_span: int = 12,
+) -> bool:
+    if p2i - p1i < min_span:
+        return False
+    tol = max(0.35 * a_val, 0.5)
+    for m in range(p1i + 2, p2i - 1):
+        lv = p1y + slope_b * (m - p1i)
+        if (is_res and arr_hl[m] >= lv - tol) or ((not is_res) and arr_hl[m] <= lv + tol):
+            return True
+    return False
+
+
+def _build_m15_tl_events(
+    df_m15_raw: pd.DataFrame,
+    k: int = 3,
+    min_span_bars: int = 8,
+    max_span_bars: int = 60,
+) -> list[tuple[int, bool, int, float, float, int, float, int]]:
+    """Build strictly causal M15 3-touch trendlines parameterized in unix seconds."""
+    if df_m15_raw.empty or len(df_m15_raw) < 35:
+        return []
+    atr = _atr14(df_m15_raw).clip(lower=0.2).values
+    hi, lo, cl = df_m15_raw["high"].values, df_m15_raw["low"].values, df_m15_raw["close"].values
+    ts_s = _to_unix_s(df_m15_raw.index)
+    shift_s = 15 * 60
+    ph, pl = _causal_pivots_arr(hi, lo, k)
+
+    events: list[tuple[int, bool, int, float, float, int, float, int]] = []
+    sh_list: list[tuple[int, int, float]] = []
+    sl_list: list[tuple[int, int, float]] = []
+    for i in range(30, len(cl)):
+        a = float(atr[i])
+        birth_ts = int(ts_s[i] + shift_s)
+        if not np.isnan(ph[i]):
+            piv_i, piv_y = i - k, float(ph[i])
+            sh_list = (sh_list + [(piv_i, int(ts_s[piv_i]), piv_y)])[-8:]
+            for p1i, p1t, p1y in reversed(sh_list[:-1]):
+                span = piv_i - p1i
+                if min_span_bars <= span <= max_span_bars and piv_y < p1y - 0.3 * a:
+                    slope_b = (piv_y - p1y) / span
+                    ms = np.arange(p1i + 1, i + 1)
+                    if np.all(cl[ms] <= p1y + slope_b * (ms - p1i) + 0.15 * a):
+                        if _has_3rd_touch(p1i, p1y, slope_b, piv_i, hi, True, a, min_span=min_span_bars):
+                            p2t = int(ts_s[piv_i])
+                            dt = p2t - p1t
+                            if dt > 0:
+                                slope_s = (piv_y - p1y) / dt
+                                events.append((birth_ts, True, p1t, p1y, slope_s, p2t, piv_y, birth_ts + 40 * shift_s))
+                            break
+        if not np.isnan(pl[i]):
+            piv_i, piv_y = i - k, float(pl[i])
+            sl_list = (sl_list + [(piv_i, int(ts_s[piv_i]), piv_y)])[-8:]
+            for p1i, p1t, p1y in reversed(sl_list[:-1]):
+                span = piv_i - p1i
+                if min_span_bars <= span <= max_span_bars and piv_y > p1y + 0.3 * a:
+                    slope_b = (piv_y - p1y) / span
+                    ms = np.arange(p1i + 1, i + 1)
+                    if np.all(cl[ms] >= p1y + slope_b * (ms - p1i) - 0.15 * a):
+                        if _has_3rd_touch(p1i, p1y, slope_b, piv_i, lo, False, a, min_span=min_span_bars):
+                            p2t = int(ts_s[piv_i])
+                            dt = p2t - p1t
+                            if dt > 0:
+                                slope_s = (piv_y - p1y) / dt
+                                events.append((birth_ts, False, p1t, p1y, slope_s, p2t, piv_y, birth_ts + 40 * shift_s))
+                            break
+    events.sort(key=lambda x: x[0])
+    return events
 
 
 def _build_mtf_pivs(
@@ -199,7 +304,7 @@ def backtest_m5_brain(
     max_bars: int = 144,
     max_sl_map: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run independent 7-slot backtest for Otak 2 (N1-N7) over full history."""
+    """Run independent 9-slot backtest for Otak 2 (N1-N9) over full history."""
     if df_m5_raw.empty or df_m15_raw.empty or df_m30_raw.empty or df_h1_raw.empty or df_h4_raw.empty:
         return []
     sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
@@ -239,9 +344,20 @@ def backtest_m5_brain(
     piv_ptr = 0
     s_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
     r_by_rk: dict[int, list[tuple[pd.Timestamp, float, int]]] = {rk: [] for rk in (1, 2, 3, 4, 5)}
-    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1}
-    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1}
+    free_slot = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1, "N8": -1, "N9": -1}
+    busy_cd = {"N1": -1, "N2": -1, "N3": -1, "N4": -1, "N5": -1, "N6": -1, "N7": -1, "N8": -1, "N9": -1}
     ms5, ph5, pl5 = _compute_strict_bos_ms(hi, lo, cl, k=4)
+    ph_tl8, pl_tl8 = _causal_pivots_arr(hi, lo, k=5)
+    tl8_sh: list[tuple[int, float]] = []
+    tl8_sl: list[tuple[int, float]] = []
+    tl8_dn: tuple[int, float, float, int, int] | None = None
+    tl8_up: tuple[int, float, float, int, int] | None = None
+    ts_s = _to_unix_s(idxs)
+    dows = idxs.day_of_week.values
+    tl9_events = _build_m15_tl_events(df_m15_raw, k=3, min_span_bars=8, max_span_bars=60)
+    tl9_ptr = 0
+    tl9_dn: tuple[int, float, float, int, int] | None = None
+    tl9_up: tuple[int, float, float, int, int] | None = None
     ob_last_sh = ob_last_sl = np.nan
     obs_n6: list[tuple[int, float, float, int]] = []
     n7_lows: list[tuple[int, float]] = []
@@ -270,7 +386,10 @@ def backtest_m5_brain(
             return False
         entry = eb + d_dir * slippage
         risk = d_dir * (entry - sl_p)
-        if risk <= 0 or risk > max_sl:
+        if sid in ("N8", "N9"):
+            if risk < 2.0 or risk > max_sl:
+                return False
+        elif risk <= 0 or risk > max_sl:
             return False
         cr = (sp + slippage) / risk
         if cr > max_cost_r:
@@ -300,6 +419,8 @@ def backtest_m5_brain(
             }
         )
         free_slot[sid] = exit_i
+        if sid in ("N8", "N9"):
+            busy_cd[sid] = i + cd
         return True
 
     for i in range(100, n - 4):
@@ -367,6 +488,115 @@ def backtest_m5_brain(
                             mb=96,
                         )
                         retest_state = None
+
+        # N8: M5 Trendline 3-Touch Break (H4 aligned, body >= 55%, SL swing <= $15, skip Sunday UTC entries)
+        if not np.isnan(ph_tl8[i]):
+            piv_i, piv_y = i - 5, float(ph_tl8[i])
+            tl8_sh = (tl8_sh + [(piv_i, piv_y)])[-8:]
+            for p1i, p1y in reversed(tl8_sh[:-1]):
+                span = piv_i - p1i
+                if 8 <= span <= 80 and piv_y < p1y - 0.3 * a:
+                    slope = (piv_y - p1y) / span
+                    ms_idx = np.arange(p1i + 1, i + 1)
+                    if np.all(cl[ms_idx] <= p1y + slope * (ms_idx - p1i) + 0.15 * a):
+                        if _has_3rd_touch(p1i, p1y, slope, piv_i, hi, True, a, min_span=12):
+                            tl8_dn = (p1i, p1y, slope, piv_i, i + 80)
+                        break
+        if not np.isnan(pl_tl8[i]):
+            piv_i, piv_y = i - 5, float(pl_tl8[i])
+            tl8_sl = (tl8_sl + [(piv_i, piv_y)])[-8:]
+            for p1i, p1y in reversed(tl8_sl[:-1]):
+                span = piv_i - p1i
+                if 8 <= span <= 80 and piv_y > p1y + 0.3 * a:
+                    slope = (piv_y - p1y) / span
+                    ms_idx = np.arange(p1i + 1, i + 1)
+                    if np.all(cl[ms_idx] >= p1y + slope * (ms_idx - p1i) - 0.15 * a):
+                        if _has_3rd_touch(p1i, p1y, slope, piv_i, lo, False, a, min_span=12):
+                            tl8_up = (p1i, p1y, slope, piv_i, i + 80)
+                        break
+        for tl, is_dn in ((tl8_dn, True), (tl8_up, False)):
+            if tl is None:
+                continue
+            p1i, p1y, slope, p2i, exp_i = tl
+            clear = i > exp_i
+            if not clear:
+                lv = p1y + slope * (i - p1i)
+                lvp = p1y + slope * (i - 1 - p1i)
+                hit_up = is_dn and cl[i] > lv and cl[i - 1] <= lvp and cl[i] > op[i]
+                hit_dn = (not is_dn) and cl[i] < lv and cl[i - 1] >= lvp and cl[i] < op[i]
+                if hit_up or hit_dn:
+                    dd = 1 if hit_up else -1
+                    if dows[i] != 6 and sp <= max_spread and br >= 0.55 and hb == dd:
+                        sl_p = (
+                            float(np.min(lo[max(p2i, i - 16) : i + 1])) - 0.20 * a - sp
+                            if dd == 1
+                            else float(np.max(hi[max(p2i, i - 16) : i + 1])) + 0.20 * a + sp
+                        )
+                        try_emit(
+                            "N8",
+                            i,
+                            dd,
+                            sl_p,
+                            f"Break Trendline M5 3-Touch ~{lv:.2f} searah H4 {'BULL' if dd==1 else 'BEAR'}, body {br*100:.0f}%",
+                            cd=8,
+                        )
+                    clear = True
+            if clear:
+                if is_dn:
+                    tl8_dn = None
+                else:
+                    tl8_up = None
+
+        # N9: M15 Trendline 3-Touch verified clean on M5 -> M5 break (H4 aligned, body >= 55%, SL swing <= $15)
+        now_t = int(ts_s[i])
+        while tl9_ptr < len(tl9_events) and tl9_events[tl9_ptr][0] <= now_t:
+            _, is_dn9, p1t, p1y, slope_s, p2t, _, exp_t = tl9_events[tl9_ptr]
+            tl9_ptr += 1
+            j0 = int(np.searchsorted(ts_s, p1t, side="left"))
+            if j0 >= i:
+                continue
+            lvs9 = p1y + slope_s * (ts_s[j0:i] - p1t)
+            if is_dn9 and not np.all(cl[j0:i] <= lvs9 + 0.15 * a):
+                continue
+            if (not is_dn9) and not np.all(cl[j0:i] >= lvs9 - 0.15 * a):
+                continue
+            if is_dn9:
+                tl9_dn = (p1t, p1y, slope_s, p2t, exp_t)
+            else:
+                tl9_up = (p1t, p1y, slope_s, p2t, exp_t)
+        for tl, is_dn in ((tl9_dn, True), (tl9_up, False)):
+            if tl is None:
+                continue
+            p1t, p1y, slope_s, p2t, exp_t = tl
+            clear = now_t > exp_t
+            if not clear:
+                lv = p1y + slope_s * (now_t - p1t)
+                lvp = p1y + slope_s * (int(ts_s[i - 1]) - p1t)
+                hit_up = is_dn and cl[i] > lv and cl[i - 1] <= lvp and cl[i] > op[i]
+                hit_dn = (not is_dn) and cl[i] < lv and cl[i - 1] >= lvp and cl[i] < op[i]
+                if hit_up or hit_dn:
+                    dd = 1 if hit_up else -1
+                    if dows[i] != 6 and sp <= max_spread and br >= 0.55 and hb == dd:
+                        j2 = min(max(int(np.searchsorted(ts_s, p2t, side="left")), i - 24), i)
+                        sl_p = (
+                            float(np.min(lo[j2 : i + 1])) - 0.20 * a - sp
+                            if dd == 1
+                            else float(np.max(hi[j2 : i + 1])) + 0.20 * a + sp
+                        )
+                        try_emit(
+                            "N9",
+                            i,
+                            dd,
+                            sl_p,
+                            f"Break Trendline M15 (cek bersih M5) ~{lv:.2f} searah H4 {'BULL' if dd==1 else 'BEAR'}, body {br*100:.0f}%",
+                            cd=8,
+                        )
+                    clear = True
+            if clear:
+                if is_dn:
+                    tl9_dn = None
+                else:
+                    tl9_up = None
 
         # Skip Sunday UTC (Monday 05:00-07:00 WIB market open)
         if ts.day_of_week == 6:
@@ -591,7 +821,7 @@ def evaluate_m5_brain_live(
     tp_rr: float = 3.0,
     max_sl_map: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate live triggers & ABA-ABA for all 7 Otak-2 M5 slots (N1-N7)."""
+    """Evaluate live triggers & ABA-ABA for all 9 Otak-2 M5 slots (N1-N9)."""
     sl_caps = {**DEFAULT_M5_MAX_SL, **(max_sl_map or {})}
     d5 = df_m5_raw.iloc[-180:].copy()
     d5["atr"] = _atr14(d5).clip(lower=0.2)
@@ -1097,6 +1327,183 @@ def evaluate_m5_brain_live(
             else:
                 n7_detail = f"Menunggu {'Double Bottom' if d_dir==1 else 'Double Top'} + grab + breakout searah 4-TF {_lbl(d_dir)}"
     out["N7"] = {"triggered": n7_trig, "aba": n7_aba, "detail": n7_detail}
+
+    # --- N8: M5 Trendline 3-Touch Break (H4 aligned, body >= 55%, SL swing <= $15) ---
+    n8_trig = None
+    n8_aba = None
+    n8_detail = ""
+    if h4_b == 0:
+        n8_detail = f"Menunggu tren H4 jelas ({four_tf_txt})"
+    elif sp > max_spread:
+        n8_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        atr5_arr = d5["atr"].values
+        ph_tl8_l, pl_tl8_l = _causal_pivots_arr(hi5[: i_last + 1], lo5[: i_last + 1], k=5)
+        tl8_sh_l: list[tuple[int, float]] = []
+        tl8_sl_l: list[tuple[int, float]] = []
+        tl8_dn_l: tuple[int, float, float, int, int] | None = None
+        tl8_up_l: tuple[int, float, float, int, int] | None = None
+        for k in range(10, i_last + 1):
+            ak = float(atr5_arr[k])
+            if not np.isnan(ph_tl8_l[k]):
+                piv_i, piv_y = k - 5, float(ph_tl8_l[k])
+                tl8_sh_l = (tl8_sh_l + [(piv_i, piv_y)])[-8:]
+                for p1i, p1y in reversed(tl8_sh_l[:-1]):
+                    span = piv_i - p1i
+                    if 8 <= span <= 80 and piv_y < p1y - 0.3 * ak:
+                        slope = (piv_y - p1y) / span
+                        ms_idx = np.arange(p1i + 1, k + 1)
+                        if np.all(cl5[ms_idx] <= p1y + slope * (ms_idx - p1i) + 0.15 * ak):
+                            if _has_3rd_touch(p1i, p1y, slope, piv_i, hi5, True, ak, min_span=12):
+                                tl8_dn_l = (p1i, p1y, slope, piv_i, k + 80)
+                            break
+            if not np.isnan(pl_tl8_l[k]):
+                piv_i, piv_y = k - 5, float(pl_tl8_l[k])
+                tl8_sl_l = (tl8_sl_l + [(piv_i, piv_y)])[-8:]
+                for p1i, p1y in reversed(tl8_sl_l[:-1]):
+                    span = piv_i - p1i
+                    if 8 <= span <= 80 and piv_y > p1y + 0.3 * ak:
+                        slope = (piv_y - p1y) / span
+                        ms_idx = np.arange(p1i + 1, k + 1)
+                        if np.all(cl5[ms_idx] >= p1y + slope * (ms_idx - p1i) - 0.15 * ak):
+                            if _has_3rd_touch(p1i, p1y, slope, piv_i, lo5, False, ak, min_span=12):
+                                tl8_up_l = (p1i, p1y, slope, piv_i, k + 80)
+                            break
+            for tl, is_dn in ((tl8_dn_l, True), (tl8_up_l, False)):
+                if tl is None:
+                    continue
+                p1i, p1y, slope, p2i, exp_i = tl
+                clear = k > exp_i
+                if not clear and k >= 1:
+                    lv = p1y + slope * (k - p1i)
+                    lvp = p1y + slope * (k - 1 - p1i)
+                    hu = is_dn and cl5[k] > lv and cl5[k - 1] <= lvp and cl5[k] > op5[k]
+                    hd = (not is_dn) and cl5[k] < lv and cl5[k - 1] >= lvp and cl5[k] < op5[k]
+                    if hu or hd:
+                        dd = 1 if hu else -1
+                        if k == i_last and br5 >= 0.55 and dd == h4_b and n8_trig is None:
+                            sl_p = (
+                                float(np.min(lo5[max(p2i, k - 16) : k + 1])) - 0.20 * a5 - sp
+                                if dd == 1
+                                else float(np.max(hi5[max(p2i, k - 16) : k + 1])) + 0.20 * a5 + sp
+                            )
+                            risk_raw = dd * (price - sl_p)
+                            if 2.0 <= risk_raw <= sl_caps["N8"] and (sp + slippage) / risk_raw <= max_cost_r:
+                                n8_trig = {
+                                    "setup": "N8", "dir": dd, "entry": price, "sl": sl_p,
+                                    "tp2": price + dd * tp_rr * risk_raw,
+                                    "entry_reason": f"Break Trendline M5 3-Touch ~{lv:.2f} searah H4 {_lbl(dd)}, body {br5*100:.0f}%, SL swing ${risk_raw:.2f}.",
+                                    "invalidation": f"SL di luar swing {sl_p:.2f} (maks ${sl_caps['N8']:.0f}) • Lock +0.15R di +0.60R • Tutup otomatis.",
+                                }
+                                n8_detail = f"TERPICU {'BUY' if dd==1 else 'SELL'} break TL M5 ~{lv:.2f} (H4 {_lbl(dd)})"
+                        clear = True
+                if clear:
+                    if is_dn:
+                        tl8_dn_l = None
+                    else:
+                        tl8_up_l = None
+        if n8_trig is None:
+            active_tl8 = tl8_dn_l if h4_b == 1 else tl8_up_l
+            if active_tl8 is not None:
+                p1i, p1y, slope, _, _ = active_tl8
+                lv_now = p1y + slope * (i_last + 1 - p1i)
+                n8_detail = f"ABA-ABA {'BUY' if h4_b==1 else 'SELL'} Break TL M5 {'>' if h4_b==1 else '<'} {lv_now:.2f} (H4 {_lbl(h4_b)})"
+                n8_aba = {
+                    "setup": "N8", "name": M5_SETUP_NAMES["N8"],
+                    "direction": "BUY" if h4_b == 1 else "SELL",
+                    "zone": f"Garis Trendline M5 ~{lv_now:.2f} (min. 3 touch)",
+                    "reason": f"Trendline M5 3-touch aktif; searah H4 {_lbl(h4_b)} (tidak wajib 4-TF penuh).",
+                    "trigger": f"Entry saat M5 close {'>' if h4_b==1 else '<'} {lv_now:.2f} (body ≥ 55%, SL swing ≤ ${sl_caps['N8']:.0f}, biaya ≤ 5%).",
+                    "invalidation": "BATAL jika garis kedaluwarsa, arah H4 berubah, atau breakout dengan body < 55%.",
+                }
+            else:
+                n8_detail = f"Menunggu trendline 3-touch M5 baru searah H4 {_lbl(h4_b)}"
+    out["N8"] = {"triggered": n8_trig, "aba": n8_aba, "detail": n8_detail}
+
+    # --- N9: M15 Trendline 3-Touch verified clean on M5 -> M5 Break (H4 aligned, body >= 55%, SL swing <= $15) ---
+    n9_trig = None
+    n9_aba = None
+    n9_detail = ""
+    if h4_b == 0:
+        n9_detail = f"Menunggu tren H4 jelas ({four_tf_txt})"
+    elif sp > max_spread:
+        n9_detail = f"Spread tinggi (${sp:.2f} > ${max_spread:.2f})"
+    else:
+        atr5_arr = d5["atr"].values
+        ts5_s = _to_unix_s(d5.index)
+        ev9_l = _build_m15_tl_events(df_m15_raw.iloc[-180:], k=3, min_span_bars=8, max_span_bars=60)
+        ptr9 = 0
+        tl9_dn_l: tuple[int, float, float, int, int] | None = None
+        tl9_up_l: tuple[int, float, float, int, int] | None = None
+        for k in range(2, i_last + 1):
+            now_tk = int(ts5_s[k])
+            ak = float(atr5_arr[k])
+            while ptr9 < len(ev9_l) and ev9_l[ptr9][0] <= now_tk:
+                _, is_dn9, p1t, p1y, slope_s, p2t, _, exp_t = ev9_l[ptr9]
+                ptr9 += 1
+                j0 = int(np.searchsorted(ts5_s, p1t, side="left"))
+                if j0 >= k:
+                    continue
+                lvs9 = p1y + slope_s * (ts5_s[j0:k] - p1t)
+                if is_dn9 and not np.all(cl5[j0:k] <= lvs9 + 0.15 * ak):
+                    continue
+                if (not is_dn9) and not np.all(cl5[j0:k] >= lvs9 - 0.15 * ak):
+                    continue
+                if is_dn9:
+                    tl9_dn_l = (p1t, p1y, slope_s, p2t, exp_t)
+                else:
+                    tl9_up_l = (p1t, p1y, slope_s, p2t, exp_t)
+            for tl, is_dn in ((tl9_dn_l, True), (tl9_up_l, False)):
+                if tl is None:
+                    continue
+                p1t, p1y, slope_s, p2t, exp_t = tl
+                clear = now_tk > exp_t
+                if not clear:
+                    lv = p1y + slope_s * (now_tk - p1t)
+                    lvp = p1y + slope_s * (int(ts5_s[k - 1]) - p1t)
+                    hu = is_dn and cl5[k] > lv and cl5[k - 1] <= lvp and cl5[k] > op5[k]
+                    hd = (not is_dn) and cl5[k] < lv and cl5[k - 1] >= lvp and cl5[k] < op5[k]
+                    if hu or hd:
+                        dd = 1 if hu else -1
+                        if k == i_last and br5 >= 0.55 and dd == h4_b and n9_trig is None:
+                            j2 = min(max(int(np.searchsorted(ts5_s, p2t, side="left")), k - 24), k)
+                            sl_p = (
+                                float(np.min(lo5[j2 : k + 1])) - 0.20 * a5 - sp
+                                if dd == 1
+                                else float(np.max(hi5[j2 : k + 1])) + 0.20 * a5 + sp
+                            )
+                            risk_raw = dd * (price - sl_p)
+                            if 2.0 <= risk_raw <= sl_caps["N9"] and (sp + slippage) / risk_raw <= max_cost_r:
+                                n9_trig = {
+                                    "setup": "N9", "dir": dd, "entry": price, "sl": sl_p,
+                                    "tp2": price + dd * tp_rr * risk_raw,
+                                    "entry_reason": f"Break Trendline M15 (cek bersih M5) ~{lv:.2f} searah H4 {_lbl(dd)}, body {br5*100:.0f}%, SL swing ${risk_raw:.2f}.",
+                                    "invalidation": f"SL di luar swing {sl_p:.2f} (maks ${sl_caps['N9']:.0f}) • Lock +0.15R di +0.60R • Tutup otomatis.",
+                                }
+                                n9_detail = f"TERPICU {'BUY' if dd==1 else 'SELL'} break TL M15→M5 ~{lv:.2f} (H4 {_lbl(dd)})"
+                        clear = True
+                if clear:
+                    if is_dn:
+                        tl9_dn_l = None
+                    else:
+                        tl9_up_l = None
+        if n9_trig is None:
+            active_tl9 = tl9_dn_l if h4_b == 1 else tl9_up_l
+            if active_tl9 is not None:
+                p1t, p1y, slope_s, _, _ = active_tl9
+                lv_now = p1y + slope_s * (int(ts5_s[i_last + 1]) - p1t)
+                n9_detail = f"ABA-ABA {'BUY' if h4_b==1 else 'SELL'} Break TL M15→M5 {'>' if h4_b==1 else '<'} {lv_now:.2f} (H4 {_lbl(h4_b)})"
+                n9_aba = {
+                    "setup": "N9", "name": M5_SETUP_NAMES["N9"],
+                    "direction": "BUY" if h4_b == 1 else "SELL",
+                    "zone": f"Garis Trendline M15 (cek M5) ~{lv_now:.2f}",
+                    "reason": f"Trendline M15 3-touch bersih di M5 (tanpa close keluar sebelumnya), searah H4 {_lbl(h4_b)}.",
+                    "trigger": f"Entry saat M5 close {'>' if h4_b==1 else '<'} {lv_now:.2f} (body ≥ 55%, SL swing ≤ ${sl_caps['N9']:.0f}, biaya ≤ 5%).",
+                    "invalidation": "BATAL jika garis kedaluwarsa, arah H4 berubah, atau breakout dengan body < 55%.",
+                }
+            else:
+                n9_detail = f"Menunggu trendline M15 3-touch bersih di M5 searah H4 {_lbl(h4_b)}"
+    out["N9"] = {"triggered": n9_trig, "aba": n9_aba, "detail": n9_detail}
 
     return {
         "slots": out,

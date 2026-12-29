@@ -4,13 +4,18 @@ Dual-Brain XAUUSDm Engine (v7.0):
     - M1: Momentum Break Base (M15, H4_ALIGNED, 24 jam, body >= 55%, cost_r <= 5%)
     - M3: FVG Pullback (M15, gap >= 0.70 ATR, MS aligned, 24 jam termasuk Senin)
     - M4: SNR Bounce H4 (24 jam, SL $12, maks jarak $2.00)
-  Otak 2 — M5 (N1, N2, N3, N4) [standalone in dual_brain_m5.py]:
+  Otak 2 — M5 (N1–N9) [standalone in dual_brain_m5.py]:
     - N1: Base Break (M5, 4-TF aligned, cost_r <= 5%)
     - N2: Pola N Pullback (M5, 4-TF aligned, cost_r <= 5%)
     - N3: SNR H1/H4 Bounce (M5, 4-TF aligned, cost_r <= 5%)
     - N4: Sweep + MSS + Retest (M5, H1 strict + M15 aligned, cost_r <= 5%)
+    - N5: Base Kecil + SNR (M5, 4-TF aligned, SL <= $12)
+    - N6: BOS/CHoCH + OB Retest (M5, 4-TF aligned, SL <= $12)
+    - N7: DB/DT + Liquidity Grab + Breaker Retest (M5, 4-TF aligned, SL <= $15)
+    - N8: Trendline 3-Touch Break (M5, H4 aligned, body >= 55%, SL <= $15)
+    - N9: Trendline M15 3-Touch M5clean -> M5 Break (H4 aligned, body >= 55%, SL <= $15)
 
-Semua 7 slot berjalan INDEPENDEN (1 running tidak memblokir metode lain)
+Semua 12 slot berjalan INDEPENDEN (1 running tidak memblokir metode lain)
 dengan manajemen exit seragam: TP 1:3.0 + Profit-Lock +0.60R -> +0.15R.
 """
 from __future__ import annotations
@@ -35,7 +40,7 @@ LEGACY_LIVE_TRADES_PATH = Path(__file__).resolve().parent.parent / "models" / "l
 RUNNING_SLOTS_PATH = LIVE_DATA_DIR / "running_slots.json"
 
 M15_SETUP_IDS = ("M1", "M3", "M4")
-M5_SETUP_IDS = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
+M5_SETUP_IDS = ("N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9")
 ALL_SETUP_IDS = M15_SETUP_IDS + M5_SETUP_IDS
 
 SETUP_NAMES = {
@@ -56,11 +61,13 @@ SETUP_BRAIN = {
     "N5": "M5",
     "N6": "M5",
     "N7": "M5",
+    "N8": "M5",
+    "N9": "M5",
 }
 
 BRAIN_LABELS = {
     "M15": "Otak 1: M15 (M1/M3/M4)",
-    "M5": "Otak 2: M5 (N1–N7)",
+    "M5": "Otak 2: M5 (N1–N9)",
 }
 
 
@@ -751,7 +758,7 @@ def backtest_triple_edge(
 
 
 class LiveTripleTracker:
-    """Pelacak sinyal live Dual-Brain v7.0: 10 slot independen (M1/M3/M4 + N1–N7) dengan TP 1:3.0 & Profit-Lock."""
+    """Pelacak sinyal live Dual-Brain v7.0: 12 slot independen (M1/M3/M4 + N1–N9) dengan TP 1:3.0 & Profit-Lock."""
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
@@ -1249,7 +1256,7 @@ class LiveTripleTracker:
                         "invalidation": f"BATAL jika M15 close menembus keluar zona ±$1.50 atau jarak > ${self.cfg.m4_max_entry_dist:.1f}.",
                     }
 
-        # 3) Otak 2 (M5): N1-N7 independent evaluations
+        # 3) Otak 2 (M5): N1-N9 independent evaluations
         m5_eval: dict[str, Any] | None = None
         if df_m30_raw is not None and not df_m30_raw.empty and len(df_m5_raw) >= 120:
             m5_eval = evaluate_m5_brain_live(
@@ -1269,7 +1276,7 @@ class LiveTripleTracker:
                     if self._slots[sid] is None and sdata["triggered"] is not None:
                         self._open_slot(sid, sdata["triggered"], self.cfg.m5_rr, "5m")
 
-        # 4) Serialize all 10 slots independently
+        # 4) Serialize all 12 slots independently
         slots_out: list[dict[str, Any]] = [
             self._serialize_slot("M1", price, m1_aba, m1_detail),
             self._serialize_slot("M3", price, m3_aba, m3_detail),
