@@ -103,6 +103,21 @@ def clear_live_trades() -> None:
     _write_json_atomic(LIVE_TRADES_PATH, [])
 
 
+ONE_TIME_RESET_MARKER = ".reset_20261229_v1"
+
+
+def _apply_one_time_live_reset() -> None:
+    """Reset riwayat live 1x saja (saat marker belum ada di LIVE_DATA_DIR)."""
+    marker = LIVE_DATA_DIR / ONE_TIME_RESET_MARKER
+    try:
+        if not marker.exists():
+            clear_live_trades()
+            LIVE_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            marker.write_text("reset-done", encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _load_running_slots() -> dict[str, dict[str, Any] | None]:
     empty: dict[str, dict[str, Any] | None] = {sid: None for sid in ALL_SETUP_IDS}
     if not RUNNING_SLOTS_PATH.exists():
@@ -740,6 +755,7 @@ class LiveTripleTracker:
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
+        _apply_one_time_live_reset()
         self._slots: dict[str, dict[str, Any] | None] = _load_running_slots()
         self._last_msgs: dict[str, str] = {}
 
