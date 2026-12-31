@@ -1083,8 +1083,8 @@ class LiveFiveBrainTracker:
                             continue
                         rej = check_c3(sid, trig)
                         if rej is not None:
-                            filter_block_msg = f"{sid} dibatalkan filter C3: {rej}"
-                            self._emit_cancel_throttled(f"filt-{bid}-{sid}", bid, f"{BRAIN_NAMES[bid]} ({sid}) Gagal Entry", rej)
+                            filter_block_msg = f"{sid} batal karena filter C3: {rej}"
+                            self._emit_cancel_throttled(f"filt-{bid}-{sid}", bid, f"{BRAIN_NAMES[bid]} ({sid}) Gagal Entry", f"Karena {rej[0].lower()}{rej[1:]}" if rej else "Karena tidak lolos filter C3.")
                             continue
                         trig_copy = dict(trig)
                         trig_copy["setup"] = sid
@@ -1114,11 +1114,12 @@ class LiveFiveBrainTracker:
             elif prev_a is not None:
                 explicit_why = filter_block_msg or entry_pause_reason
                 if explicit_why:
+                    msg_why = explicit_why if explicit_why.lower().startswith("karena") else f"Karena {explicit_why}"
                     self._emit_cancel_throttled(
                         f"aba-{bid}-{prev_a.get('setup', '')}",
                         bid,
                         f"ABA-ABA {BRAIN_NAMES[bid]} Batal",
-                        explicit_why,
+                        msg_why,
                         cooldown_s=30.0,
                     )
                     self._prev_aba[bid] = None
@@ -1129,9 +1130,9 @@ class LiveFiveBrainTracker:
                     elif (now_f - self._aba_miss_since[bid]) >= 15.0:
                         z_txt = str(prev_a.get("zone", "")).strip()
                         why = (
-                            f"Harga ({price:.2f}) menjauh / kondisi zona {z_txt} ({prev_a.get('setup', '')}) tidak lagi terpenuhi selama >15 detik."
+                            f"Karena harga ({price:.2f}) menjauh / kondisi zona {z_txt} ({prev_a.get('setup', '')}) sudah tidak terpenuhi selama >15 detik."
                             if z_txt
-                            else f"Kondisi setup {prev_a.get('setup', '')} tidak lagi terpenuhi selama >15 detik."
+                            else f"Karena kondisi setup {prev_a.get('setup', '')} sudah tidak terpenuhi selama >15 detik."
                         )
                         self._emit_cancel_throttled(
                             f"aba-{bid}-{prev_a.get('setup', '')}",
