@@ -29,7 +29,6 @@ const WS_BASE = API_BASE.replace(/^http/, "ws");
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"] as const;
 const BRAIN_TABS = ["ALL", "B1", "B2", "B3", "B4", "B5"] as const;
 const METHOD_FILTERS = ["ALL", "B1", "B2", "B3", "B4", "B5"] as const;
-const MONTH_LABELS = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
 const BRAIN_SHORT: Record<string, string> = {
   B1: "Breakout",
@@ -336,7 +335,6 @@ export default function Home() {
   const isHighSpread =
     data?.spread != null && data?.max_spread != null && data.spread > data.max_spread;
   const activeStats = activeTab === "live" ? liveStats : (report?.full ?? null);
-  const year2026 = activeTab === "full" ? (report?.year_2026 ?? null) : null;
 
   const handleSelectSlot = (slot: SlotState) => {
     setSelectedSlotId(slot.id);
@@ -803,41 +801,6 @@ export default function Home() {
                           {y.net_r}R <span className="text-slate-500">({y.wr}%, n={y.trades})</span>
                         </div>
                       ))}
-                    </div>
-                  )}
-
-                  {/* 2026 Monthly Breakdown (Backtest Report) */}
-                  {year2026 && year2026.by_month && year2026.by_month.length > 0 && (
-                    <div className="pt-2 border-t border-slate-100 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold uppercase tracking-wider text-slate-500">
-                          Bulanan 2026 (M1 Real)
-                        </span>
-                        <span className="font-mono text-slate-700">
-                          n={year2026.total_trades} ({year2026.trades_per_day}/hr) • WR {year2026.win_rate}% • PF {year2026.profit_factor} •{" "}
-                          <strong className={year2026.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}>
-                            {year2026.net_r >= 0 ? "+" : ""}
-                            {year2026.net_r}R
-                          </strong>
-                          {year2026.avg_sl_usd != null ? ` • SL ~$${year2026.avg_sl_usd.toFixed(2)}` : ""}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {year2026.by_month.map((m) => (
-                          <div
-                            key={m.month}
-                            className={`px-2 py-1 rounded border text-[10px] font-mono ${
-                              m.net_r >= 0
-                                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                                : "bg-rose-50 border-rose-200 text-rose-700"
-                            }`}
-                          >
-                            <span className="font-bold">{MONTH_LABELS[m.month] || m.month}:</span>{" "}
-                            {m.net_r >= 0 ? "+" : ""}
-                            {m.net_r}R <span className="text-slate-500">({m.wr}%, n={m.trades})</span>
-                          </div>
-                        ))}
-                      </div>
                     </div>
                   )}
 
