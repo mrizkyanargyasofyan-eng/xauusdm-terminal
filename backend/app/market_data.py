@@ -99,6 +99,8 @@ def _get_yf_warmup(timeframe: Timeframe, ttl_sec: float = 900.0) -> pd.DataFrame
         if timeframe == "5m"
         else ("15m", "30d")
         if timeframe in ("15m", "30m")
+        else ("1h", "90d")
+        if timeframe == "4h"
         else ("1h", "60d")
     )
     try:
@@ -236,33 +238,35 @@ def _download_yf(symbol: str, interval: str, period: str) -> pd.DataFrame:
     return df
 
 
+def _resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
+    if df.empty:
+        return df
+    return (
+        df.resample(rule)
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+        .dropna(subset=["open", "high", "low", "close"])
+    )
+
+
 def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tuple[pd.DataFrame, str]:
-    """Fetch Spot XAU/USD candles (Investing.com primary, or GC=F aligned to Spot basis)."""
+    """Fetch Spot XAU/USD candles (Investing.com primary, or GC=F aligned to Spot basis).
+
+    Note: Investing.com has no PT4H interval (PT5H is 5-hour bars, NOT 4-hour!).
+    For true UTC 4h candles, resample live Spot PT1H bars and stitch Spot-calibrated
+    GC=F 1h->4h warmup history so candle boundaries and EMA200 stay 100% pure 4h.
+    """
     import time
 
     global _last_spot_offset, _last_spot_calibration_ts, _last_spot_price
 
-    df = _fetch_investing_xauusd(timeframe=timeframe, pointscount=160)
-    source = "XAUUSDm (Spot Live)"
-
-    if df.empty or len(df) < 50:
-        df = _get_yf_warmup(timeframe, ttl_sec=60.0)
+    if timeframe == "4h":
+        df_1h_spot = _fetch_investing_xauusd(timeframe="1h", pointscount=160)
+        df = _resample_ohlcv(df_1h_spot, "4h") if not df_1h_spot.empty else pd.DataFrame()
+        source = "XAUUSDm (Spot Live)"
+        warm = _get_yf_warmup("4h", ttl_sec=900.0)
         if not df.empty:
-            gc_last = float(df.iloc[-1]["close"])
-            offset = _calibrate_spot_offset(gc_last)
-            df = df.copy()
-            for col in ["open", "high", "low", "close"]:
-                df[col] = df[col] + offset
-            source = "XAUUSDm (Spot Synced)"
-        else:
-            df = _generate_fallback_candles(limit=max(limit, 160), timeframe=timeframe)
-            source = "Simulated Fallback"
-    else:
-        _last_spot_price = float(df.iloc[-1]["close"])
-        _last_spot_calibration_ts = time.time()
-        # Stitch Spot-calibrated warmup bars before the 160 live Investing.com bars so EMA200 is exact!
-        if limit >= 200 and len(df) < limit and timeframe in ("15m", "30m", "1h", "4h"):
-            warm = _get_yf_warmup(timeframe, ttl_sec=900.0)
+            _last_spot_price = float(df.iloc[-1]["close"])
+            _last_spot_calibration_ts = time.time()
             if not warm.empty:
                 first_spot_ts = df.index[0]
                 overlap = warm.index.intersection(df.index)
@@ -276,6 +280,51 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
                         older[col] = older[col] + seam_off
                     df = pd.concat([older, df]).sort_index()
                     df = df[~df.index.duplicated(keep="last")]
+        elif not warm.empty:
+            gc_last = float(warm.iloc[-1]["close"])
+            offset = _calibrate_spot_offset(gc_last)
+            df = warm.copy()
+            for col in ["open", "high", "low", "close"]:
+                df[col] = df[col] + offset
+            source = "XAUUSDm (Spot Synced)"
+        else:
+            df = _generate_fallback_candles(limit=max(limit, 160), timeframe=timeframe)
+            source = "Simulated Fallback"
+    else:
+        df = _fetch_investing_xauusd(timeframe=timeframe, pointscount=160)
+        source = "XAUUSDm (Spot Live)"
+
+        if df.empty or len(df) < 50:
+            df = _get_yf_warmup(timeframe, ttl_sec=60.0)
+            if not df.empty:
+                gc_last = float(df.iloc[-1]["close"])
+                offset = _calibrate_spot_offset(gc_last)
+                df = df.copy()
+                for col in ["open", "high", "low", "close"]:
+                    df[col] = df[col] + offset
+                source = "XAUUSDm (Spot Synced)"
+            else:
+                df = _generate_fallback_candles(limit=max(limit, 160), timeframe=timeframe)
+                source = "Simulated Fallback"
+        else:
+            _last_spot_price = float(df.iloc[-1]["close"])
+            _last_spot_calibration_ts = time.time()
+            # Stitch Spot-calibrated warmup bars before the 160 live Investing.com bars so EMA200 is exact!
+            if limit >= 200 and len(df) < limit and timeframe in ("15m", "30m", "1h"):
+                warm = _get_yf_warmup(timeframe, ttl_sec=900.0)
+                if not warm.empty:
+                    first_spot_ts = df.index[0]
+                    overlap = warm.index.intersection(df.index)
+                    if len(overlap) > 0:
+                        seam_off = float((df.loc[overlap, "close"] - warm.loc[overlap, "close"]).median())
+                    else:
+                        seam_off = float(df["close"].iloc[0] - warm["close"].iloc[-1])
+                    older = warm[warm.index < first_spot_ts].copy()
+                    if not older.empty:
+                        for col in ["open", "high", "low", "close"]:
+                            older[col] = older[col] + seam_off
+                        df = pd.concat([older, df]).sort_index()
+                        df = df[~df.index.duplicated(keep="last")]
 
     df = add_indicators(df)
     if len(df) > limit:

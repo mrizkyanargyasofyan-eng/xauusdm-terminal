@@ -142,8 +142,13 @@ export default function Home() {
   const [toasts, setToasts] = useState<AlertEvent[]>([]);
   const prevPriceRef = useRef<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const activeTfRef = useRef<string>(timeframe);
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    activeTfRef.current = timeframe;
+  }, [timeframe]);
 
   const dismissToast = useCallback((id: string) => {
     const t = toastTimersRef.current.get(id);
@@ -186,30 +191,34 @@ export default function Home() {
     };
   }, []);
 
-  const fetchInitial = useCallback(async (tf: string) => {
+  const fetchInitial = useCallback(async (tf: string, signal?: AbortSignal) => {
     setLoading(true);
     try {
       const [mRes, bRes, lRes] = await Promise.all([
-        fetch(`${API_BASE}/api/market?timeframe=${tf}&limit=250`),
-        fetch(`${API_BASE}/api/backtest`),
-        fetch(`${API_BASE}/api/live-trades`),
+        fetch(`${API_BASE}/api/market?timeframe=${tf}&limit=250`, { signal }),
+        fetch(`${API_BASE}/api/backtest`, { signal }),
+        fetch(`${API_BASE}/api/live-trades`, { signal }),
       ]);
-      if (mRes.ok) {
+      if (mRes.ok && activeTfRef.current === tf) {
         const mp: MarketPayload = await mRes.json();
-        setData(mp);
-        ingestAlerts(mp.alerts);
+        if (activeTfRef.current === tf && mp.timeframe === tf) {
+          setData(mp);
+          ingestAlerts(mp.alerts);
+        }
       }
       if (bRes.ok) setReport(await bRes.json());
       if (lRes.ok) setLiveStats(await lRes.json());
     } catch {
-      // ignore
+      // ignore (including abort on rapid TF switch)
     } finally {
-      setLoading(false);
+      if (activeTfRef.current === tf) setLoading(false);
     }
   }, [ingestAlerts]);
 
   useEffect(() => {
-    fetchInitial(timeframe);
+    const controller = new AbortController();
+    fetchInitial(timeframe, controller.signal);
+    return () => controller.abort();
   }, [timeframe, fetchInitial]);
 
   const handleCloseSlot = useCallback(
@@ -264,6 +273,7 @@ export default function Home() {
       ws.onmessage = (e) => {
         try {
           const p: MarketPayload = JSON.parse(e.data);
+          if (!active || p.timeframe !== activeTfRef.current) return;
           if (prevPriceRef.current !== null && p.price !== prevPriceRef.current) {
             setTickUp(p.price >= prevPriceRef.current);
           }
@@ -569,6 +579,7 @@ export default function Home() {
               </div>
 
               <TradingChart
+                timeframe={data?.timeframe ?? timeframe}
                 candles={data?.candles ?? []}
                 ema20={data?.ema20 ?? []}
                 ema50={data?.ema50 ?? []}

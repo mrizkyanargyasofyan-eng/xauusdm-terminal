@@ -15,6 +15,7 @@ import {
 import { CandlePoint, FvgLevel, LinePoint, TradeSignal, ZoneLevel } from "../types";
 
 interface TradingChartProps {
+  timeframe: string;
   candles: CandlePoint[];
   ema20: LinePoint[];
   ema50: LinePoint[];
@@ -31,6 +32,7 @@ interface TradingChartProps {
 }
 
 export default function TradingChart({
+  timeframe,
   candles,
   ema20,
   ema50,
@@ -54,6 +56,7 @@ export default function TradingChart({
   const hasFittedRef = useRef(false);
   const prevFirstTimeRef = useRef<number | null>(null);
   const prevLastTimeRef = useRef<number | null>(null);
+  const prevTimeframeRef = useRef<string | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -122,9 +125,18 @@ export default function TradingChart({
     const ema50Series = ema50SeriesRef.current;
     if (!candleSeries || !ema20Series || !ema50Series || candles.length === 0) return;
 
+    const tfChanged = prevTimeframeRef.current !== timeframe;
+    if (tfChanged) {
+      hasFittedRef.current = false;
+      prevFirstTimeRef.current = null;
+      prevLastTimeRef.current = null;
+      prevTimeframeRef.current = timeframe;
+    }
+
     const firstTime = candles[0].time;
     const lastCandle = candles[candles.length - 1];
     const isIncremental =
+      !tfChanged &&
       prevFirstTimeRef.current === firstTime &&
       prevLastTimeRef.current !== null &&
       lastCandle.time >= prevLastTimeRef.current;
@@ -293,7 +305,7 @@ export default function TradingChart({
       chartRef.current.timeScale().fitContent();
       hasFittedRef.current = true;
     }
-  }, [candles, ema20, ema50, signal, tp1, tp2, lockActive, focusLabel, baseHigh, baseLow, supplyZone, demandZone, fvgZone]);
+  }, [timeframe, candles, ema20, ema50, signal, tp1, tp2, lockActive, focusLabel, baseHigh, baseLow, supplyZone, demandZone, fvgZone]);
 
   return (
     <div className="w-full rounded-xl overflow-hidden border border-slate-200 bg-white">
