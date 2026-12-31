@@ -91,6 +91,34 @@ function confluenceBadge(conf?: number): { label: string; cls: string } {
   return { label: "1/5 • 0.5×", cls: "bg-slate-100 text-slate-700 border-slate-300" };
 }
 
+function riskBadge(tier?: "LOW" | "MID" | "HIGH" | null): { label: string; short: string; cls: string; softCls: string } | null {
+  if (tier === "LOW") {
+    return {
+      label: "LOW RISK",
+      short: "LOW",
+      cls: "bg-emerald-600 text-white border-emerald-700",
+      softCls: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    };
+  }
+  if (tier === "MID") {
+    return {
+      label: "MID RISK",
+      short: "MID",
+      cls: "bg-amber-500 text-white border-amber-600",
+      softCls: "bg-amber-50 text-amber-800 border-amber-200",
+    };
+  }
+  if (tier === "HIGH") {
+    return {
+      label: "HIGH RISK",
+      short: "HIGH",
+      cls: "bg-rose-600 text-white border-rose-700",
+      softCls: "bg-rose-50 text-rose-800 border-rose-200",
+    };
+  }
+  return null;
+}
+
 const PRICE_ZONE_RE = /(\d{3,5}\.\d{2}\s*[–—-]\s*\d{3,5}\.\d{2}|\d{3,5}\.\d{2}\/\d{3,5}\.\d{2}|\d{3,5}\.\d{2})/g;
 
 function extractOrderZone(text: string): { low: string; high: string; pips: string } | null {
@@ -741,6 +769,42 @@ export default function Home() {
                     </div>
                   )}
 
+                  {/* Empirical Risk Tier Breakdown (Backtest Report) */}
+                  {activeStats.by_risk_tier && activeStats.by_risk_tier.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Indikator Risiko 3 Faktor (Konfluensi • Sesi WIB • Biaya Spread/SL)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {activeStats.by_risk_tier.map((r) => {
+                          const rb = riskBadge(r.tier);
+                          return (
+                            <div
+                              key={r.tier}
+                              className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between ${rb?.softCls ?? "bg-slate-50 border-slate-200"}`}
+                            >
+                              <div>
+                                <div className="font-bold flex items-center gap-1.5">
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono border ${rb?.cls ?? ""}`}>
+                                    {rb?.short ?? r.tier}
+                                  </span>
+                                  <span className="text-[11px] text-slate-700">{r.label}</span>
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-600 mt-0.5">
+                                  n={r.trades} • WR {r.wr}% • PF {r.pf}
+                                </div>
+                              </div>
+                              <div className={`font-mono font-bold ${r.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+                                {r.net_r >= 0 ? "+" : ""}
+                                {r.net_r}R
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Per-Setup Breakdown */}
                   {activeStats.by_setup.length > 0 && (
                     <div className="overflow-x-auto">
@@ -1119,6 +1183,17 @@ export default function Home() {
                       )}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
+                      {slot.risk_tier && (() => {
+                        const rb = riskBadge(slot.risk_tier);
+                        return rb ? (
+                          <span
+                            title={slot.risk_reason}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${rb.cls}`}
+                          >
+                            {rb.short}
+                          </span>
+                        ) : null;
+                      })()}
                       {slot.warning && <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
                       {slot.status === "RUNNING" ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#089981]" />
@@ -1162,6 +1237,7 @@ function RunningSlotCard({
   const pnlR = slot.pnl_r ?? 0;
   const slDistUsd = slot.sl_usd ?? (slot.entry != null && slot.sl != null ? Math.abs(slot.entry - slot.sl) : null);
   const conf = confluenceBadge(slot.confluence);
+  const rb = riskBadge(slot.risk_tier);
 
   return (
     <div
@@ -1176,6 +1252,14 @@ function RunningSlotCard({
           {slot.id} • {isFocused ? "Di Chart" : "Klik fokus"}
         </span>
         <div className="flex items-center gap-1.5 flex-wrap">
+          {rb && (
+            <span
+              title={slot.risk_reason}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${rb.cls}`}
+            >
+              {rb.label}
+            </span>
+          )}
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${conf.cls}`}>
             Konfluensi {conf.label}
           </span>
@@ -1188,6 +1272,11 @@ function RunningSlotCard({
           </span>
         </div>
       </div>
+      {slot.risk_reason && rb && (
+        <div className={`px-2.5 py-1 rounded-md border text-[10px] font-medium ${rb.softCls}`}>
+          {slot.risk_reason}
+        </div>
+      )}
 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -1366,6 +1455,7 @@ function AbaSlotCard({
   if (!aba) return null;
   const isBuyAba = aba.direction === "BUY";
   const conf = confluenceBadge(slot.confluence);
+  const rb = riskBadge(slot.risk_tier);
 
   let baseProgressPct: number | null = null;
   let distToEntryUsd: number | null = null;
@@ -1393,7 +1483,15 @@ function AbaSlotCard({
           <Target className="w-3.5 h-3.5" />
           ABA-ABA • {slot.id}
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {rb && (
+            <span
+              title={slot.risk_reason}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${rb.cls}`}
+            >
+              {rb.label}
+            </span>
+          )}
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${conf.cls}`}>
             {conf.label}
           </span>
@@ -1402,6 +1500,11 @@ function AbaSlotCard({
           </span>
         </div>
       </div>
+      {slot.risk_reason && rb && (
+        <div className={`px-2.5 py-1 rounded-md border text-[10px] font-medium ${rb.softCls}`}>
+          {slot.risk_reason}
+        </div>
+      )}
 
       <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-1">

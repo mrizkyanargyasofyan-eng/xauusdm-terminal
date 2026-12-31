@@ -87,6 +87,9 @@ export interface SlotState {
   pnl_r: number | null;
   sl_usd: number | null;
   confluence?: number;
+  risk_tier?: "LOW" | "MID" | "HIGH" | null;
+  risk_reason?: string;
+  risk_score?: number | null;
   warning?: string | null;
   entry_reason: string;
   invalidation: string;
@@ -184,6 +187,16 @@ export interface ConfluenceStat {
   exp_r: number;
 }
 
+export interface RiskTierStat {
+  tier: "LOW" | "MID" | "HIGH";
+  label: string;
+  trades: number;
+  wr: number;
+  pf: number;
+  net_r: number;
+  exp_r: number;
+}
+
 export interface MonthStat {
   month: number;
   trades: number;
@@ -216,6 +229,8 @@ export interface TripleTrade {
   win: number;
   pnl_r: number;
   confluence?: number;
+  risk_tier?: "LOW" | "MID" | "HIGH";
+  risk_score?: number;
   sl_usd?: number;
   entry_reason?: string;
 }
@@ -235,6 +250,7 @@ export interface TripleStats {
   by_brain?: BrainStat[];
   by_year: YearStat[];
   by_confluence?: ConfluenceStat[];
+  by_risk_tier?: RiskTierStat[];
   trades: TripleTrade[];
 }
 

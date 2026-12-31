@@ -100,6 +100,38 @@ M15_TF_SETUPS = frozenset({"M1", "M3", "M4", "IFVG15"})
 RUNNING_BRAINS_PATH = LIVE_DATA_DIR / "five_brains_running.json"
 
 
+def _compute_risk_tier(
+    conf: int,
+    ts_s: int,
+    cost_r: float,
+    warning: str | None = None,
+    touch_count: int = 1,
+    is_est: bool = False,
+) -> tuple[str, str, int]:
+    """Empirical 3-factor risk classifier (Scheme A, verified on M1 7Y 5,910 trades).
+    LOW  (3-5): 7Y WR 66.2% PF 1.62 | 2026 PF 2.03
+    MID  (2)  : 7Y WR 64.1% PF 1.24 | 2026 PF 1.46
+    HIGH (0-1): 7Y WR 63.3% PF 1.03 | 2026 PF 1.13
+    """
+    hr_wib = ((int(ts_s) // 3600) + 7) % 24
+    c_pts = 2 if conf >= 2 else 0
+    s_pts = 2 if (1 <= hr_wib < 7) else (0 if (14 <= hr_wib < 21) else 1)
+    k_pts = 1 if cost_r <= 0.04 else 0
+    score = c_pts + s_pts + k_pts
+
+    c_lbl = f"Konfluensi {conf}/5 (+{c_pts})" if conf >= 2 else "Sendiri 1/5 (+0)"
+    s_lbl = "Sesi 01–07 WIB (+2)" if s_pts == 2 else ("Jam 14–21 WIB (+0)" if s_pts == 0 else "Sesi normal (+1)")
+    k_lbl = f"Biaya {'est. ' if is_est else ''}{cost_r * 100:.1f}% ({'+' + str(k_pts)})"
+    reason = f"Skor {score}/5: {c_lbl} • {s_lbl} • {k_lbl}"
+
+    if warning:
+        return "HIGH", f"Otomatis HIGH RISK (posisi melemah). {reason}", score
+    if touch_count >= 2:
+        return "HIGH", f"Otomatis HIGH RISK (sentuhan zona ke-{touch_count}). {reason}", score
+    tier = "LOW" if score >= 3 else ("MID" if score == 2 else "HIGH")
+    return tier, reason, score
+
+
 def _load_brain_slots() -> dict[str, dict[str, Any] | None]:
     empty: dict[str, dict[str, Any] | None] = {bid: None for bid in BRAIN_IDS}
     if not RUNNING_BRAINS_PATH.exists():
@@ -872,12 +904,15 @@ class LiveFiveBrainTracker:
                 else:
                     r["warning"] = None
 
-    def _serialize_brain(self, bid: str, price: float, aba: dict[str, Any] | None, detail: str, now_s: int) -> dict[str, Any]:
+    def _serialize_brain(self, bid: str, price: float, aba: dict[str, Any] | None, detail: str, now_s: int, spread: float = 0.20) -> dict[str, Any]:
         r = self._brains[bid]
         if r is not None:
             d = int(r["dir"])
             pnl_usd = d * (price - r["entry"])
             pnl_r = pnl_usd / r["risk"]
+            conf_val = int(r.get("confluence", 1))
+            cost_r_live = (float(spread) + self.cfg.slippage) / max(float(r["risk"]), 0.1)
+            r_tier, r_reason, r_score = _compute_risk_tier(conf_val, now_s, cost_r_live, warning=r.get("warning"), is_est=False)
             lock_txt = (
                 f"LOCKED +{r['lock_val_r']:.2f}R @ {r['lock_price']:.2f}"
                 if r["lock_active"]
@@ -903,7 +938,10 @@ class LiveFiveBrainTracker:
                 "pnl_usd": round(pnl_usd, 2),
                 "pnl_r": round(pnl_r, 2),
                 "sl_usd": round(r["risk"], 2),
-                "confluence": int(r.get("confluence", 1)),
+                "confluence": conf_val,
+                "risk_tier": r_tier,
+                "risk_reason": r_reason,
+                "risk_score": r_score,
                 "warning": r.get("warning"),
                 "entry_reason": r.get("entry_reason", ""),
                 "invalidation": r.get("invalidation", ""),
@@ -913,6 +951,8 @@ class LiveFiveBrainTracker:
         if aba is not None:
             zd = 1 if aba["direction"] == "BUY" else -1
             conf = self._causal_confluence(now_s, bid, zd)
+            cost_r_est = (float(spread) + self.cfg.slippage) / 8.5
+            r_tier, r_reason, r_score = _compute_risk_tier(conf, now_s, cost_r_est, warning=None, is_est=True)
             return {
                 "id": bid,
                 "name": BRAIN_NAMES[bid],
@@ -934,6 +974,9 @@ class LiveFiveBrainTracker:
                 "pnl_r": None,
                 "sl_usd": None,
                 "confluence": conf,
+                "risk_tier": r_tier,
+                "risk_reason": r_reason,
+                "risk_score": r_score,
                 "warning": None,
                 "entry_reason": aba.get("reason", ""),
                 "invalidation": aba.get("invalidation", ""),
@@ -961,6 +1004,9 @@ class LiveFiveBrainTracker:
             "pnl_r": None,
             "sl_usd": None,
             "confluence": 0,
+            "risk_tier": None,
+            "risk_reason": "",
+            "risk_score": None,
             "warning": None,
             "entry_reason": "",
             "invalidation": "",
@@ -1143,7 +1189,7 @@ class LiveFiveBrainTracker:
                         )
                         self._prev_aba[bid] = None
                         self._aba_miss_since[bid] = None
-            brains_out.append(self._serialize_brain(bid, price, chosen_aba, chosen_detail, ts_int))
+            brains_out.append(self._serialize_brain(bid, price, chosen_aba, chosen_detail, ts_int, spread=float(meta["spread"])))
 
         # Prune alerts older than 20s and hide stale ABA_CANCEL for currently active brains
         now_wall = int(time.time())
@@ -1496,6 +1542,7 @@ def backtest_five_brains(
                 conf_brains.add(bx)
         recent_sigs.append((ent_t, bid, zd))
 
+        r_tier, _, r_score = _compute_risk_tier(len(conf_brains), ent_t, cost_r)
         trades_out.append({
             "timestamp": ent_t,
             "time_iso": datetime.fromtimestamp(ent_t, tz=timezone.utc).isoformat(),
@@ -1514,13 +1561,15 @@ def backtest_five_brains(
             "win": 1 if pnl_r > 0 else 0,
             "pnl_r": round(float(pnl_r), 3),
             "confluence": len(conf_brains),
+            "risk_tier": r_tier,
+            "risk_score": r_score,
             "sl_usd": round(risk, 2),
             "entry_reason": f"[{sid}] {t.get('entry_reason', '')}",
         })
 
     def _agg(sub: list[dict[str, Any]], days: int) -> dict[str, Any]:
         if not sub:
-            return {"total_trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "profit_factor": 0.0, "net_r": 0.0, "expectancy_r": 0.0, "max_drawdown_r": 0.0, "trades_per_day": 0.0, "by_setup": [], "by_brain": [], "by_year": [], "by_confluence": [], "trades": []}
+            return {"total_trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "profit_factor": 0.0, "net_r": 0.0, "expectancy_r": 0.0, "max_drawdown_r": 0.0, "trades_per_day": 0.0, "by_setup": [], "by_brain": [], "by_year": [], "by_confluence": [], "by_risk_tier": [], "trades": []}
         rs = np.array([t["pnl_r"] for t in sub], dtype=float)
         wins = sum(t["win"] for t in sub)
         gp, gl = float(rs[rs > 0].sum()), float(abs(rs[rs < 0].sum()))
@@ -1563,6 +1612,19 @@ def backtest_five_brains(
                 "tier": lbl, "trades": len(cs), "wr": round(sum(t["win"] for t in cs) / len(cs) * 100.0, 1),
                 "pf": round(cgp / cgl, 2) if cgl > 0 else 99.0, "net_r": round(float(crs.sum()), 2), "exp_r": round(float(crs.mean()), 3),
             })
+        by_risk = []
+        for rkey, rlbl in (("LOW", "LOW RISK (3–5)"), ("MID", "MID RISK (2)"), ("HIGH", "HIGH RISK (0–1)")):
+            rs_sub = [t for t in sub if t.get("risk_tier") == rkey]
+            if not rs_sub:
+                continue
+            rrs = np.array([t["pnl_r"] for t in rs_sub], dtype=float)
+            rgp, rgl = float(rrs[rrs > 0].sum()), float(abs(rrs[rrs < 0].sum()))
+            by_risk.append({
+                "tier": rkey, "label": rlbl, "trades": len(rs_sub),
+                "wr": round(sum(t["win"] for t in rs_sub) / len(rs_sub) * 100.0, 1),
+                "pf": round(rgp / rgl, 2) if rgl > 0 else 99.0,
+                "net_r": round(float(rrs.sum()), 2), "exp_r": round(float(rrs.mean()), 3),
+            })
         return {
             "total_trades": len(sub), "wins": wins, "losses": len(sub) - wins,
             "win_rate": round(wins / len(sub) * 100.0, 1),
@@ -1570,7 +1632,7 @@ def backtest_five_brains(
             "net_r": round(float(rs.sum()), 2), "expectancy_r": round(float(rs.mean()), 3),
             "max_drawdown_r": round(dd, 2), "trades_per_day": round(len(sub) / max(days, 1), 2),
             "avg_sl_usd": round(float(np.mean([t["sl_usd"] for t in sub])), 2),
-            "by_setup": by_setup, "by_brain": by_brain, "by_year": by_year, "by_confluence": by_conf,
+            "by_setup": by_setup, "by_brain": by_brain, "by_year": by_year, "by_confluence": by_conf, "by_risk_tier": by_risk,
             "trades": list(reversed(sub[-60:])),
         }
 

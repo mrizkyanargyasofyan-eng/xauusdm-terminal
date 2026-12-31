@@ -205,6 +205,35 @@
         "exp_r": 0.228
       }
     ],
+    "by_risk_tier": [
+      {
+        "tier": "LOW",
+        "label": "LOW RISK (3\u20135)",
+        "trades": 1465,
+        "wr": 66.4,
+        "pf": 1.63,
+        "net_r": 305.14,
+        "exp_r": 0.208
+      },
+      {
+        "tier": "MID",
+        "label": "MID RISK (2)",
+        "trades": 1826,
+        "wr": 63.9,
+        "pf": 1.22,
+        "net_r": 143.81,
+        "exp_r": 0.079
+      },
+      {
+        "tier": "HIGH",
+        "label": "HIGH RISK (0\u20131)",
+        "trades": 2619,
+        "wr": 63.3,
+        "pf": 1.03,
+        "net_r": 28.63,
+        "exp_r": 0.011
+      }
+    ],
     "trades": [
       {
         "timestamp": 1797818400,
@@ -224,6 +253,8 @@
         "win": 1,
         "pnl_r": 1.323,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.64,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3671.23 searah H4 BEAR, body 67%"
       },
@@ -245,6 +276,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 6.2,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3652.26 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -266,6 +299,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3648.47\u20133657.79 searah H4, body 84% (\u226555%), biaya \u22645%"
       },
@@ -287,6 +322,8 @@
         "win": 1,
         "pnl_r": 0.11,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.47,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3660.17 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -308,6 +345,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N6] Retest Order Block 3639.58\u20133643.49 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -329,6 +368,8 @@
         "win": 0,
         "pnl_r": -1.033,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.01,
         "entry_reason": "[N5] Base kecil M5 3628.98\u20133636.49 ($7.51) di S/R H4 3630.45, searah 4-TF"
       },
@@ -350,6 +391,8 @@
         "win": 1,
         "pnl_r": 2.963,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.07,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -371,6 +414,8 @@
         "win": 1,
         "pnl_r": 2.961,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.72,
         "entry_reason": "[N6] Retest Order Block 3654.86\u20133659.61 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -392,6 +437,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.19,
         "entry_reason": "[N6] Retest Order Block 3650.01\u20133653.53 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -413,6 +460,8 @@
         "win": 0,
         "pnl_r": -1.037,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.05,
         "entry_reason": "[N6] Retest Order Block 3648.07\u20133653.43 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -434,6 +483,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3666.66\u20133675.63 searah H4, body 59% (\u226555%), biaya \u22645%"
       },
@@ -455,6 +506,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[FP] Pennant M5 breakout 3676.22\u20133686.40 searah H4, body 64%"
       },
@@ -476,6 +529,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3695.02\u20133703.19 searah H4, body 83%"
       },
@@ -497,6 +552,8 @@
         "win": 0,
         "pnl_r": -1.049,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.17,
         "entry_reason": "[M3] Pullback FVG 3695.02\u20133703.19 searah MS & tidak lawan H4"
       },
@@ -518,6 +575,8 @@
         "win": 1,
         "pnl_r": 0.118,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.25,
         "entry_reason": "[FP] Flag M5 breakout 3661.76\u20133676.30 searah H4, body 70%"
       },
@@ -539,6 +598,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3679.36 searah H4 BEAR, body 93%"
       },
@@ -560,6 +621,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M4] Pantulan Resistance 3684.96 searah H4 (jarak $2.00)"
       },
@@ -581,6 +644,8 @@
         "win": 1,
         "pnl_r": 0.111,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.69,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3680.62 searah H4 BEAR, body 62%"
       },
@@ -602,6 +667,8 @@
         "win": 0,
         "pnl_r": -1.038,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.9,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3681.69 searah H4 BEAR, body 97%"
       },
@@ -623,6 +690,8 @@
         "win": 0,
         "pnl_r": -1.031,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.61,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3677.02 searah H4 BEAR, body 70%"
       },
@@ -644,6 +713,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.59,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3678.64 searah H4 BEAR, body 87%"
       },
@@ -665,6 +736,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 9.14,
         "entry_reason": "[FP] Flag M5 breakout 3657.35\u20133667.65 searah H4, body 75%"
       },
@@ -686,6 +759,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.14,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3663.01 searah H4 BEAR, body 75%"
       },
@@ -707,6 +782,8 @@
         "win": 0,
         "pnl_r": -1.042,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.12,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3662.52 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -728,6 +805,8 @@
         "win": 0,
         "pnl_r": -1.045,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.69,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3650.17 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -749,6 +828,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3620.95\u20133629.91 searah 4-TF & BOS body-close, body 82%"
       },
@@ -770,6 +851,8 @@
         "win": 1,
         "pnl_r": 0.106,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.85,
         "entry_reason": "[M3] Pullback FVG 3657.07\u20133663.09 searah MS & tidak lawan H4"
       },
@@ -791,6 +874,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[N5] Base kecil M5 3673.71\u20133678.35 ($4.64) di S/R H1 3675.39, searah 4-TF"
       },
@@ -812,6 +897,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3677.05 searah H4 BEAR, body 75%"
       },
@@ -833,6 +920,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 3,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -854,6 +943,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3684.44\u20133694.14 searah 4-TF & BOS body-close, body 86%"
       },
@@ -875,6 +966,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.99,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3694.82 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -896,6 +989,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3709.13\u20133719.16 searah H4, body 68%"
       },
@@ -917,6 +1012,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[M3] Pullback FVG 3709.13\u20133719.16 searah MS & tidak lawan H4"
       },
@@ -938,6 +1035,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3714.35 searah H4 BEAR, body 65%"
       },
@@ -959,6 +1058,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3704.66 searah H4 BEAR, body 62%"
       },
@@ -980,6 +1081,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3701.65 searah H4 BEAR, body 72%"
       },
@@ -1001,6 +1104,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3672.25 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -1022,6 +1127,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 5,
         "sl_usd": 9.85,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -1043,6 +1150,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3658.20\u20133667.04 searah 4-TF & BOS body-close, body 71%"
       },
@@ -1064,6 +1173,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.09,
         "entry_reason": "[N5] Base kecil M5 3666.85\u20133672.25 ($5.41) di S/R H1 3669.72, searah 4-TF"
       },
@@ -1085,6 +1196,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.81,
         "entry_reason": "[N6] Retest Order Block 3674.12\u20133681.00 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -1106,6 +1219,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3684.56\u20133689.28 searah H4, body 57%"
       },
@@ -1127,6 +1242,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3705.05 searah H1/M15"
       },
@@ -1148,6 +1265,8 @@
         "win": 1,
         "pnl_r": 2.965,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.51,
         "entry_reason": "[FP] Pennant M5 breakout 3706.83\u20133715.52 searah H4, body 64%"
       },
@@ -1169,6 +1288,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3649.00 searah H4 BULL, body 83%"
       },
@@ -1190,6 +1311,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat H1 3769.30 (konfluensi M5, ikut harga H1) searah 4-TF, break 2-candle"
       },
@@ -1211,6 +1334,8 @@
         "win": 0,
         "pnl_r": -1.036,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.31,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1232,6 +1357,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.98,
         "entry_reason": "[N3] Pantulan Support kuat M30 3767.56 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -1253,6 +1380,8 @@
         "win": 0,
         "pnl_r": -1.04,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 7.45,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1274,6 +1403,8 @@
         "win": 1,
         "pnl_r": 0.114,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.26,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3757.58 searah H4 BULL, body 81%"
       },
@@ -1295,6 +1426,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.85,
         "entry_reason": "[N3] Pantulan Support kuat M15 3773.21 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1316,6 +1449,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.26,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -1337,6 +1472,8 @@
         "win": 0,
         "pnl_r": -1.034,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.79,
         "entry_reason": "[N1] Break Base M5 3781.62\u20133788.74 searah 4-TF & BOS body-close, body 68%"
       },
@@ -1358,6 +1495,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.42,
         "entry_reason": "[N3] Pantulan Support kuat M15 3778.59 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1379,6 +1518,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3780.07 searah H1/M15"
       },
@@ -1400,6 +1541,8 @@
         "win": 1,
         "pnl_r": 0.116,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.77,
         "entry_reason": "[N3] Pantulan Support kuat M15 3770.62 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1421,6 +1564,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 8.69,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -1442,6 +1587,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3777.41\u20133788.44 searah 4-TF & BOS body-close, body 91%"
       },
@@ -1463,6 +1610,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat M15 3762.01 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       }
@@ -1627,6 +1776,35 @@
         "exp_r": 0.279
       }
     ],
+    "by_risk_tier": [
+      {
+        "tier": "LOW",
+        "label": "LOW RISK (3\u20135)",
+        "trades": 377,
+        "wr": 68.7,
+        "pf": 2.09,
+        "net_r": 133.36,
+        "exp_r": 0.354
+      },
+      {
+        "tier": "MID",
+        "label": "MID RISK (2)",
+        "trades": 390,
+        "wr": 69.0,
+        "pf": 1.59,
+        "net_r": 73.88,
+        "exp_r": 0.189
+      },
+      {
+        "tier": "HIGH",
+        "label": "HIGH RISK (0\u20131)",
+        "trades": 415,
+        "wr": 63.4,
+        "pf": 1.17,
+        "net_r": 27.54,
+        "exp_r": 0.066
+      }
+    ],
     "trades": [
       {
         "timestamp": 1797818400,
@@ -1646,6 +1824,8 @@
         "win": 1,
         "pnl_r": 1.323,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.64,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3671.23 searah H4 BEAR, body 67%"
       },
@@ -1667,6 +1847,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 6.2,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3652.26 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -1688,6 +1870,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3648.47\u20133657.79 searah H4, body 84% (\u226555%), biaya \u22645%"
       },
@@ -1709,6 +1893,8 @@
         "win": 1,
         "pnl_r": 0.11,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.47,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3660.17 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -1730,6 +1916,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N6] Retest Order Block 3639.58\u20133643.49 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -1751,6 +1939,8 @@
         "win": 0,
         "pnl_r": -1.033,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.01,
         "entry_reason": "[N5] Base kecil M5 3628.98\u20133636.49 ($7.51) di S/R H4 3630.45, searah 4-TF"
       },
@@ -1772,6 +1962,8 @@
         "win": 1,
         "pnl_r": 2.963,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.07,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -1793,6 +1985,8 @@
         "win": 1,
         "pnl_r": 2.961,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.72,
         "entry_reason": "[N6] Retest Order Block 3654.86\u20133659.61 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -1814,6 +2008,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.19,
         "entry_reason": "[N6] Retest Order Block 3650.01\u20133653.53 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -1835,6 +2031,8 @@
         "win": 0,
         "pnl_r": -1.037,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.05,
         "entry_reason": "[N6] Retest Order Block 3648.07\u20133653.43 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -1856,6 +2054,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3666.66\u20133675.63 searah H4, body 59% (\u226555%), biaya \u22645%"
       },
@@ -1877,6 +2077,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[FP] Pennant M5 breakout 3676.22\u20133686.40 searah H4, body 64%"
       },
@@ -1898,6 +2100,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3695.02\u20133703.19 searah H4, body 83%"
       },
@@ -1919,6 +2123,8 @@
         "win": 0,
         "pnl_r": -1.049,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.17,
         "entry_reason": "[M3] Pullback FVG 3695.02\u20133703.19 searah MS & tidak lawan H4"
       },
@@ -1940,6 +2146,8 @@
         "win": 1,
         "pnl_r": 0.118,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.25,
         "entry_reason": "[FP] Flag M5 breakout 3661.76\u20133676.30 searah H4, body 70%"
       },
@@ -1961,6 +2169,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3679.36 searah H4 BEAR, body 93%"
       },
@@ -1982,6 +2192,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M4] Pantulan Resistance 3684.96 searah H4 (jarak $2.00)"
       },
@@ -2003,6 +2215,8 @@
         "win": 1,
         "pnl_r": 0.111,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.69,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3680.62 searah H4 BEAR, body 62%"
       },
@@ -2024,6 +2238,8 @@
         "win": 0,
         "pnl_r": -1.038,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.9,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3681.69 searah H4 BEAR, body 97%"
       },
@@ -2045,6 +2261,8 @@
         "win": 0,
         "pnl_r": -1.031,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.61,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3677.02 searah H4 BEAR, body 70%"
       },
@@ -2066,6 +2284,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.59,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3678.64 searah H4 BEAR, body 87%"
       },
@@ -2087,6 +2307,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 9.14,
         "entry_reason": "[FP] Flag M5 breakout 3657.35\u20133667.65 searah H4, body 75%"
       },
@@ -2108,6 +2330,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.14,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3663.01 searah H4 BEAR, body 75%"
       },
@@ -2129,6 +2353,8 @@
         "win": 0,
         "pnl_r": -1.042,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.12,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3662.52 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2150,6 +2376,8 @@
         "win": 0,
         "pnl_r": -1.045,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.69,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3650.17 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2171,6 +2399,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3620.95\u20133629.91 searah 4-TF & BOS body-close, body 82%"
       },
@@ -2192,6 +2422,8 @@
         "win": 1,
         "pnl_r": 0.106,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.85,
         "entry_reason": "[M3] Pullback FVG 3657.07\u20133663.09 searah MS & tidak lawan H4"
       },
@@ -2213,6 +2445,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[N5] Base kecil M5 3673.71\u20133678.35 ($4.64) di S/R H1 3675.39, searah 4-TF"
       },
@@ -2234,6 +2468,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3677.05 searah H4 BEAR, body 75%"
       },
@@ -2255,6 +2491,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 3,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -2276,6 +2514,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3684.44\u20133694.14 searah 4-TF & BOS body-close, body 86%"
       },
@@ -2297,6 +2537,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.99,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3694.82 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -2318,6 +2560,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3709.13\u20133719.16 searah H4, body 68%"
       },
@@ -2339,6 +2583,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[M3] Pullback FVG 3709.13\u20133719.16 searah MS & tidak lawan H4"
       },
@@ -2360,6 +2606,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3714.35 searah H4 BEAR, body 65%"
       },
@@ -2381,6 +2629,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3704.66 searah H4 BEAR, body 62%"
       },
@@ -2402,6 +2652,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3701.65 searah H4 BEAR, body 72%"
       },
@@ -2423,6 +2675,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3672.25 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -2444,6 +2698,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 5,
         "sl_usd": 9.85,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -2465,6 +2721,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3658.20\u20133667.04 searah 4-TF & BOS body-close, body 71%"
       },
@@ -2486,6 +2744,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.09,
         "entry_reason": "[N5] Base kecil M5 3666.85\u20133672.25 ($5.41) di S/R H1 3669.72, searah 4-TF"
       },
@@ -2507,6 +2767,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.81,
         "entry_reason": "[N6] Retest Order Block 3674.12\u20133681.00 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -2528,6 +2790,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3684.56\u20133689.28 searah H4, body 57%"
       },
@@ -2549,6 +2813,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3705.05 searah H1/M15"
       },
@@ -2570,6 +2836,8 @@
         "win": 1,
         "pnl_r": 2.965,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.51,
         "entry_reason": "[FP] Pennant M5 breakout 3706.83\u20133715.52 searah H4, body 64%"
       },
@@ -2591,6 +2859,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3649.00 searah H4 BULL, body 83%"
       },
@@ -2612,6 +2882,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat H1 3769.30 (konfluensi M5, ikut harga H1) searah 4-TF, break 2-candle"
       },
@@ -2633,6 +2905,8 @@
         "win": 0,
         "pnl_r": -1.036,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.31,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2654,6 +2928,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.98,
         "entry_reason": "[N3] Pantulan Support kuat M30 3767.56 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -2675,6 +2951,8 @@
         "win": 0,
         "pnl_r": -1.04,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 7.45,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2696,6 +2974,8 @@
         "win": 1,
         "pnl_r": 0.114,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.26,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3757.58 searah H4 BULL, body 81%"
       },
@@ -2717,6 +2997,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.85,
         "entry_reason": "[N3] Pantulan Support kuat M15 3773.21 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2738,6 +3020,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.26,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -2759,6 +3043,8 @@
         "win": 0,
         "pnl_r": -1.034,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.79,
         "entry_reason": "[N1] Break Base M5 3781.62\u20133788.74 searah 4-TF & BOS body-close, body 68%"
       },
@@ -2780,6 +3066,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.42,
         "entry_reason": "[N3] Pantulan Support kuat M15 3778.59 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2801,6 +3089,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3780.07 searah H1/M15"
       },
@@ -2822,6 +3112,8 @@
         "win": 1,
         "pnl_r": 0.116,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.77,
         "entry_reason": "[N3] Pantulan Support kuat M15 3770.62 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -2843,6 +3135,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 8.69,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -2864,6 +3158,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3777.41\u20133788.44 searah 4-TF & BOS body-close, body 91%"
       },
@@ -2885,6 +3181,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat M15 3762.01 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       }
@@ -3049,6 +3347,35 @@
         "exp_r": 0.346
       }
     ],
+    "by_risk_tier": [
+      {
+        "tier": "LOW",
+        "label": "LOW RISK (3\u20135)",
+        "trades": 431,
+        "wr": 68.4,
+        "pf": 2.03,
+        "net_r": 144.8,
+        "exp_r": 0.336
+      },
+      {
+        "tier": "MID",
+        "label": "MID RISK (2)",
+        "trades": 433,
+        "wr": 67.9,
+        "pf": 1.46,
+        "net_r": 66.84,
+        "exp_r": 0.154
+      },
+      {
+        "tier": "HIGH",
+        "label": "HIGH RISK (0\u20131)",
+        "trades": 454,
+        "wr": 63.4,
+        "pf": 1.13,
+        "net_r": 21.69,
+        "exp_r": 0.048
+      }
+    ],
     "trades": [
       {
         "timestamp": 1797818400,
@@ -3068,6 +3395,8 @@
         "win": 1,
         "pnl_r": 1.323,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.64,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3671.23 searah H4 BEAR, body 67%"
       },
@@ -3089,6 +3418,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 6.2,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3652.26 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -3110,6 +3441,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3648.47\u20133657.79 searah H4, body 84% (\u226555%), biaya \u22645%"
       },
@@ -3131,6 +3464,8 @@
         "win": 1,
         "pnl_r": 0.11,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.47,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3660.17 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -3152,6 +3487,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N6] Retest Order Block 3639.58\u20133643.49 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -3173,6 +3510,8 @@
         "win": 0,
         "pnl_r": -1.033,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.01,
         "entry_reason": "[N5] Base kecil M5 3628.98\u20133636.49 ($7.51) di S/R H4 3630.45, searah 4-TF"
       },
@@ -3194,6 +3533,8 @@
         "win": 1,
         "pnl_r": 2.963,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.07,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -3215,6 +3556,8 @@
         "win": 1,
         "pnl_r": 2.961,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.72,
         "entry_reason": "[N6] Retest Order Block 3654.86\u20133659.61 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -3236,6 +3579,8 @@
         "win": 0,
         "pnl_r": -1.048,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.19,
         "entry_reason": "[N6] Retest Order Block 3650.01\u20133653.53 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -3257,6 +3602,8 @@
         "win": 0,
         "pnl_r": -1.037,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.05,
         "entry_reason": "[N6] Retest Order Block 3648.07\u20133653.43 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -3278,6 +3625,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M1] Break Base M15 3666.66\u20133675.63 searah H4, body 59% (\u226555%), biaya \u22645%"
       },
@@ -3299,6 +3648,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[FP] Pennant M5 breakout 3676.22\u20133686.40 searah H4, body 64%"
       },
@@ -3320,6 +3671,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3695.02\u20133703.19 searah H4, body 83%"
       },
@@ -3341,6 +3694,8 @@
         "win": 0,
         "pnl_r": -1.049,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.17,
         "entry_reason": "[M3] Pullback FVG 3695.02\u20133703.19 searah MS & tidak lawan H4"
       },
@@ -3362,6 +3717,8 @@
         "win": 1,
         "pnl_r": 0.118,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.25,
         "entry_reason": "[FP] Flag M5 breakout 3661.76\u20133676.30 searah H4, body 70%"
       },
@@ -3383,6 +3740,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3679.36 searah H4 BEAR, body 93%"
       },
@@ -3404,6 +3763,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[M4] Pantulan Resistance 3684.96 searah H4 (jarak $2.00)"
       },
@@ -3425,6 +3786,8 @@
         "win": 1,
         "pnl_r": 0.111,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.69,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3680.62 searah H4 BEAR, body 62%"
       },
@@ -3446,6 +3809,8 @@
         "win": 0,
         "pnl_r": -1.038,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 7.9,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3681.69 searah H4 BEAR, body 97%"
       },
@@ -3467,6 +3832,8 @@
         "win": 0,
         "pnl_r": -1.031,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.61,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3677.02 searah H4 BEAR, body 70%"
       },
@@ -3488,6 +3855,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.59,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3678.64 searah H4 BEAR, body 87%"
       },
@@ -3509,6 +3878,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 9.14,
         "entry_reason": "[FP] Flag M5 breakout 3657.35\u20133667.65 searah H4, body 75%"
       },
@@ -3530,6 +3901,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.14,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3663.01 searah H4 BEAR, body 75%"
       },
@@ -3551,6 +3924,8 @@
         "win": 0,
         "pnl_r": -1.042,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.12,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3662.52 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -3572,6 +3947,8 @@
         "win": 0,
         "pnl_r": -1.045,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 6.69,
         "entry_reason": "[N3] Pantulan Resistance kuat M15 3650.17 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -3593,6 +3970,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3620.95\u20133629.91 searah 4-TF & BOS body-close, body 82%"
       },
@@ -3614,6 +3993,8 @@
         "win": 1,
         "pnl_r": 0.106,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 6.85,
         "entry_reason": "[M3] Pullback FVG 3657.07\u20133663.09 searah MS & tidak lawan H4"
       },
@@ -3635,6 +4016,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[N5] Base kecil M5 3673.71\u20133678.35 ($4.64) di S/R H1 3675.39, searah 4-TF"
       },
@@ -3656,6 +4039,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3677.05 searah H4 BEAR, body 75%"
       },
@@ -3677,6 +4062,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 3,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -3698,6 +4085,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3684.44\u20133694.14 searah 4-TF & BOS body-close, body 86%"
       },
@@ -3719,6 +4108,8 @@
         "win": 1,
         "pnl_r": 2.962,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.99,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3694.82 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -3740,6 +4131,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3709.13\u20133719.16 searah H4, body 68%"
       },
@@ -3761,6 +4154,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 7.88,
         "entry_reason": "[M3] Pullback FVG 3709.13\u20133719.16 searah MS & tidak lawan H4"
       },
@@ -3782,6 +4177,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3714.35 searah H4 BEAR, body 65%"
       },
@@ -3803,6 +4200,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N8] Break Trendline M5 3-Touch ~3704.66 searah H4 BEAR, body 62%"
       },
@@ -3824,6 +4223,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3701.65 searah H4 BEAR, body 72%"
       },
@@ -3845,6 +4246,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.88,
         "entry_reason": "[N3] Pantulan Resistance kuat M30 3672.25 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -3866,6 +4269,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 5,
         "sl_usd": 9.85,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -3887,6 +4292,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3658.20\u20133667.04 searah 4-TF & BOS body-close, body 71%"
       },
@@ -3908,6 +4315,8 @@
         "win": 1,
         "pnl_r": 0.117,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.09,
         "entry_reason": "[N5] Base kecil M5 3666.85\u20133672.25 ($5.41) di S/R H1 3669.72, searah 4-TF"
       },
@@ -3929,6 +4338,8 @@
         "win": 1,
         "pnl_r": 0.112,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 7.81,
         "entry_reason": "[N6] Retest Order Block 3674.12\u20133681.00 pasca BOS/CHoCH body-close searah 4-TF"
       },
@@ -3950,6 +4361,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[IFVG15] IFVG M15 flip 3684.56\u20133689.28 searah H4, body 57%"
       },
@@ -3971,6 +4384,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3705.05 searah H1/M15"
       },
@@ -3992,6 +4407,8 @@
         "win": 1,
         "pnl_r": 2.965,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.51,
         "entry_reason": "[FP] Pennant M5 breakout 3706.83\u20133715.52 searah H4, body 64%"
       },
@@ -4013,6 +4430,8 @@
         "win": 1,
         "pnl_r": 2.97,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3649.00 searah H4 BULL, body 83%"
       },
@@ -4034,6 +4453,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat H1 3769.30 (konfluensi M5, ikut harga H1) searah 4-TF, break 2-candle"
       },
@@ -4055,6 +4476,8 @@
         "win": 0,
         "pnl_r": -1.036,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.31,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -4076,6 +4499,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.98,
         "entry_reason": "[N3] Pantulan Support kuat M30 3767.56 (konfluensi M5, ikut harga M30) searah 4-TF, break 2-candle"
       },
@@ -4097,6 +4522,8 @@
         "win": 0,
         "pnl_r": -1.04,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 0,
         "sl_usd": 7.45,
         "entry_reason": "[N3] Pantulan Support kuat M15 3775.43 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -4118,6 +4545,8 @@
         "win": 1,
         "pnl_r": 0.114,
         "confluence": 1,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 8.26,
         "entry_reason": "[N9] Break Trendline M15 (cek bersih M5) ~3757.58 searah H4 BULL, body 81%"
       },
@@ -4139,6 +4568,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 9.85,
         "entry_reason": "[N3] Pantulan Support kuat M15 3773.21 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -4160,6 +4591,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 3,
         "sl_usd": 9.26,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -4181,6 +4614,8 @@
         "win": 0,
         "pnl_r": -1.034,
         "confluence": 1,
+        "risk_tier": "HIGH",
+        "risk_score": 1,
         "sl_usd": 8.79,
         "entry_reason": "[N1] Break Base M5 3781.62\u20133788.74 searah 4-TF & BOS body-close, body 68%"
       },
@@ -4202,6 +4637,8 @@
         "win": 0,
         "pnl_r": -1.032,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 9.42,
         "entry_reason": "[N3] Pantulan Support kuat M15 3778.59 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -4223,6 +4660,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 10.0,
         "entry_reason": "[N4] Sweep liquidity + MSS + retest 3780.07 searah H1/M15"
       },
@@ -4244,6 +4683,8 @@
         "win": 1,
         "pnl_r": 0.116,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 8.77,
         "entry_reason": "[N3] Pantulan Support kuat M15 3770.62 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       },
@@ -4265,6 +4706,8 @@
         "win": 0,
         "pnl_r": -1.035,
         "confluence": 2,
+        "risk_tier": "LOW",
+        "risk_score": 4,
         "sl_usd": 8.69,
         "entry_reason": "[N2] Pola N pullback EMA20 & break 6-candle searah 4-TF & BOS body-close"
       },
@@ -4286,6 +4729,8 @@
         "win": 0,
         "pnl_r": -1.03,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N1] Break Base M5 3777.41\u20133788.44 searah 4-TF & BOS body-close, body 91%"
       },
@@ -4307,6 +4752,8 @@
         "win": 1,
         "pnl_r": 0.12,
         "confluence": 1,
+        "risk_tier": "MID",
+        "risk_score": 2,
         "sl_usd": 10.0,
         "entry_reason": "[N3] Pantulan Support kuat M15 3762.01 (konfluensi M5, ikut harga M15) searah 4-TF, break 2-candle"
       }
