@@ -110,16 +110,19 @@ def clear_live_trades() -> None:
     _write_json_atomic(LIVE_TRADES_PATH, [])
 
 
-ONE_TIME_RESET_MARKER = ".reset_20261229_v1"
+ONE_TIME_RESET_MARKER = ".reset_20261231_v8_5brain"
 
 
 def _apply_one_time_live_reset() -> None:
-    """Reset riwayat live 1x saja (saat marker belum ada di LIVE_DATA_DIR)."""
+    """Reset riwayat live 1x saja (saat marker belum ada di LIVE_DATA_DIR), dengan backup v7."""
     marker = LIVE_DATA_DIR / ONE_TIME_RESET_MARKER
     try:
         if not marker.exists():
-            clear_live_trades()
             LIVE_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            backup = LIVE_DATA_DIR / "live_trades_backup_v7.json"
+            if LIVE_TRADES_PATH.exists() and not backup.exists():
+                backup.write_text(LIVE_TRADES_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+            clear_live_trades()
             marker.write_text("reset-done", encoding="utf-8")
     except Exception:
         pass

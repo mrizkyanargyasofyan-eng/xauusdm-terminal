@@ -40,6 +40,7 @@ from .triple_edge import (
     TRIPLE_CFG,
     TripleConfig,
     _append_live_trade,
+    _apply_one_time_live_reset,
     _attach_h4_bias,
     _compute_ms_series,
     _get_snr_pivots,
@@ -633,6 +634,7 @@ class LiveFiveBrainTracker:
 
     def __init__(self, cfg: TripleConfig = TRIPLE_CFG) -> None:
         self.cfg = cfg
+        _apply_one_time_live_reset()
         self._brains: dict[str, dict[str, Any] | None] = _load_brain_slots()
         self._last_dir_ts: dict[str, dict[int, int]] = {bid: {1: 0, -1: 0} for bid in BRAIN_IDS}
         self._prev_aba: dict[str, dict[str, Any] | None] = {bid: None for bid in BRAIN_IDS}
