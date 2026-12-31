@@ -57,10 +57,21 @@ export interface AbaAbaInfo {
   invalidation: string;
 }
 
+export interface AlertEvent {
+  id: string;
+  kind: "ABA_CANCEL" | "RUNNING_WARN" | "LOCK" | "CLOSE";
+  brain: string;
+  title: string;
+  reason: string;
+  ts: number;
+}
+
 export interface SlotState {
   id: string;
   name: string;
-  brain: "M15" | "M5";
+  brain: string;
+  members?: string;
+  trigger_setup?: string | null;
   timeframe: string;
   status: "RUNNING" | "ABA_ABA" | "WAIT";
   direction: "BUY" | "SELL" | null;
@@ -75,6 +86,8 @@ export interface SlotState {
   pnl_usd: number | null;
   pnl_r: number | null;
   sl_usd: number | null;
+  confluence?: number;
+  warning?: string | null;
   entry_reason: string;
   invalidation: string;
   aba_aba: AbaAbaInfo | null;
@@ -133,6 +146,7 @@ export interface MarketPayload {
   tp1_hit: boolean;
   aba_aba: AbaAbaInfo | null;
   slots?: SlotState[];
+  alerts?: AlertEvent[];
   news_guard?: NewsGuard | null;
   open_monday_blocked?: boolean;
 }
@@ -141,6 +155,7 @@ export interface SetupStat {
   setup: string;
   name: string;
   brain?: string;
+  members?: string;
   trades: number;
   wr: number;
   net_r: number;
@@ -148,14 +163,32 @@ export interface SetupStat {
 }
 
 export interface BrainStat {
-  brain: "M15" | "M5";
+  brain: string;
   name: string;
+  members?: string;
   trades: number;
   trades_per_day: number;
   wr: number;
   pf: number;
   net_r: number;
   exp_r: number;
+  avg_sl_usd?: number;
+}
+
+export interface ConfluenceStat {
+  tier: string;
+  trades: number;
+  wr: number;
+  pf: number;
+  net_r: number;
+  exp_r: number;
+}
+
+export interface MonthStat {
+  month: number;
+  trades: number;
+  wr: number;
+  net_r: number;
 }
 
 export interface YearStat {
@@ -170,6 +203,7 @@ export interface TripleTrade {
   time_iso: string;
   year: number;
   setup: string;
+  trigger_setup?: string;
   setup_type: string;
   brain?: string;
   direction: "BUY" | "SELL";
@@ -181,6 +215,8 @@ export interface TripleTrade {
   outcome: string;
   win: number;
   pnl_r: number;
+  confluence?: number;
+  sl_usd?: number;
   entry_reason?: string;
 }
 
@@ -194,16 +230,20 @@ export interface TripleStats {
   expectancy_r: number;
   max_drawdown_r: number;
   trades_per_day: number;
+  avg_sl_usd?: number;
   by_setup: SetupStat[];
   by_brain?: BrainStat[];
   by_year: YearStat[];
+  by_confluence?: ConfluenceStat[];
   trades: TripleTrade[];
 }
 
 export interface TripleBacktestReport {
   engine: string;
   date_range: string;
-  bars: { m5: number; m15: number; m30?: number; h1: number; h4: number };
+  bars: { m1?: number; m5: number; m15: number; m30?: number; h1: number; h4: number };
+  hard_sl_cap_usd?: number;
   full: TripleStats;
   test_20: TripleStats;
+  year_2026?: TripleStats & { by_month?: MonthStat[] };
 }

@@ -11,15 +11,43 @@ import {
   RefreshCw,
   ShieldAlert,
   Target,
+  X,
   XCircle,
 } from "lucide-react";
 import TradingChart from "./components/TradingChart";
-import { MarketPayload, SlotState, TradeSignal, TripleBacktestReport, TripleStats } from "./types";
+import {
+  AlertEvent,
+  MarketPayload,
+  SlotState,
+  TradeSignal,
+  TripleBacktestReport,
+  TripleStats,
+} from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const WS_BASE = API_BASE.replace(/^http/, "ws");
 const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h"] as const;
-const METHOD_FILTERS = ["ALL", "M1", "M3", "M4", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9"] as const;
+const BRAIN_TABS = ["ALL", "B1", "B2", "B3", "B4", "B5"] as const;
+const METHOD_FILTERS = ["ALL", "B1", "B2", "B3", "B4", "B5"] as const;
+const MONTH_LABELS = ["", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+const BRAIN_SHORT: Record<string, string> = {
+  B1: "Breakout",
+  B2: "Pullback",
+  B3: "SNR/OB",
+  B4: "Sweep",
+  B5: "Trendline",
+};
+
+const BRAIN_BADGE_STYLE: Record<string, string> = {
+  B1: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  B2: "bg-sky-50 text-sky-700 border-sky-200",
+  B3: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  B4: "bg-amber-50 text-amber-800 border-amber-200",
+  B5: "bg-purple-50 text-purple-700 border-purple-200",
+  M15: "bg-slate-100 text-slate-600 border-slate-200",
+  M5: "bg-slate-100 text-slate-600 border-slate-200",
+};
 
 function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -51,6 +79,17 @@ function outcomeLabel(outcome: string): string {
   if (outcome === "TIME_WIN") return "TIME +";
   if (outcome === "TIME_LOSS") return "TIME -";
   return outcome;
+}
+
+function confluenceBadge(conf?: number): { label: string; cls: string } {
+  const c = conf ?? 1;
+  if (c >= 3) {
+    return { label: `${c}/5 • 1.5×`, cls: "bg-emerald-600 text-white border-emerald-700" };
+  }
+  if (c === 2) {
+    return { label: "2/5 • 1.0×", cls: "bg-sky-600 text-white border-sky-700" };
+  }
+  return { label: "1/5 • 0.5×", cls: "bg-slate-100 text-slate-700 border-slate-300" };
 }
 
 const PRICE_ZONE_RE = /(\d{3,5}\.\d{2}\s*[–—-]\s*\d{3,5}\.\d{2}|\d{3,5}\.\d{2}\/\d{3,5}\.\d{2}|\d{3,5}\.\d{2})/g;
@@ -88,7 +127,7 @@ function renderReasonWithLargeZone(text: string, sizeClass = "text-[13px]") {
 
 export default function Home() {
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>("15m");
-  const [activeBrain, setActiveBrain] = useState<"M15" | "M5">("M15");
+  const [activeBrain, setActiveBrain] = useState<(typeof BRAIN_TABS)[number]>("ALL");
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [data, setData] = useState<MarketPayload | null>(null);
   const [report, setReport] = useState<TripleBacktestReport | null>(null);
@@ -100,8 +139,52 @@ export default function Home() {
   const [tickUp, setTickUp] = useState<boolean>(true);
   const [closingSlotId, setClosingSlotId] = useState<string | null>(null);
   const [closeErr, setCloseErr] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<AlertEvent[]>([]);
   const prevPriceRef = useRef<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const seenAlertIdsRef = useRef<Set<string>>(new Set());
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const dismissToast = useCallback((id: string) => {
+    const t = toastTimersRef.current.get(id);
+    if (t) {
+      clearTimeout(t);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const ingestAlerts = useCallback((alerts?: AlertEvent[]) => {
+    if (!alerts || alerts.length === 0) return;
+    const fresh: AlertEvent[] = [];
+    for (const a of alerts) {
+      if (!a?.id || seenAlertIdsRef.current.has(a.id)) continue;
+      seenAlertIdsRef.current.add(a.id);
+      fresh.push(a);
+    }
+    if (fresh.length === 0) return;
+    // Cap seen set size softly
+    if (seenAlertIdsRef.current.size > 300) {
+      const arr = Array.from(seenAlertIdsRef.current);
+      seenAlertIdsRef.current = new Set(arr.slice(-150));
+    }
+    setToasts((prev) => [...fresh, ...prev].slice(0, 4));
+    for (const a of fresh) {
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(a.id);
+        setToasts((prev) => prev.filter((item) => item.id !== a.id));
+      }, 10000);
+      toastTimersRef.current.set(a.id, timer);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
+  }, []);
 
   const fetchInitial = useCallback(async (tf: string) => {
     setLoading(true);
@@ -111,7 +194,11 @@ export default function Home() {
         fetch(`${API_BASE}/api/backtest`),
         fetch(`${API_BASE}/api/live-trades`),
       ]);
-      if (mRes.ok) setData(await mRes.json());
+      if (mRes.ok) {
+        const mp: MarketPayload = await mRes.json();
+        setData(mp);
+        ingestAlerts(mp.alerts);
+      }
       if (bRes.ok) setReport(await bRes.json());
       if (lRes.ok) setLiveStats(await lRes.json());
     } catch {
@@ -119,7 +206,7 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ingestAlerts]);
 
   useEffect(() => {
     fetchInitial(timeframe);
@@ -182,6 +269,7 @@ export default function Home() {
           }
           prevPriceRef.current = p.price;
           setData(p);
+          ingestAlerts(p.alerts);
           setLoading(false);
         } catch {
           // ignore
@@ -194,28 +282,19 @@ export default function Home() {
       if (timer) clearTimeout(timer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [timeframe]);
+  }, [timeframe, ingestAlerts]);
 
   const priceParts = splitPipette(data?.price ?? 0);
   const slots = data?.slots ?? [];
-  const m15Slots = slots.filter((s) => s.brain === "M15");
-  const m5Slots = slots.filter((s) => s.brain === "M5");
-  const activeBrainSlots = activeBrain === "M15" ? m15Slots : m5Slots;
-  const otherBrain = activeBrain === "M15" ? "M5" : "M15";
-  const otherBrainSlots = activeBrain === "M15" ? m5Slots : m15Slots;
+  const totalRunCnt = slots.filter((s) => s.status === "RUNNING").length;
+  const totalAbaCnt = slots.filter((s) => s.status === "ABA_ABA").length;
+  const activeBrainSlots = activeBrain === "ALL" ? slots : slots.filter((s) => s.id === activeBrain || s.brain === activeBrain);
 
   const runningInActive = activeBrainSlots.filter((s) => s.status === "RUNNING");
   const abaInActive = activeBrainSlots.filter((s) => s.status === "ABA_ABA");
-  const waitInActive = activeBrainSlots.filter((s) => s.status === "WAIT");
+  const otherActiveRunCnt = slots.filter((s) => s.status === "RUNNING" && !activeBrainSlots.includes(s)).length;
+  const otherActiveAbaCnt = slots.filter((s) => s.status === "ABA_ABA" && !activeBrainSlots.includes(s)).length;
 
-  const m15RunCnt = m15Slots.filter((s) => s.status === "RUNNING").length;
-  const m15AbaCnt = m15Slots.filter((s) => s.status === "ABA_ABA").length;
-  const m5RunCnt = m5Slots.filter((s) => s.status === "RUNNING").length;
-  const m5AbaCnt = m5Slots.filter((s) => s.status === "ABA_ABA").length;
-  const otherRunCnt = otherBrainSlots.filter((s) => s.status === "RUNNING").length;
-  const otherAbaCnt = otherBrainSlots.filter((s) => s.status === "ABA_ABA").length;
-
-  // Slot focused on chart (user selection -> else first running in active brain -> else first running anywhere)
   const focusedSlot: SlotState | null =
     slots.find((s) => s.id === selectedSlotId && s.status === "RUNNING") ??
     runningInActive[0] ??
@@ -232,7 +311,7 @@ export default function Home() {
         tp: focusedSlot.tp,
         risk_reward: focusedSlot.risk_reward,
         ai_confidence: 0,
-        method_score: 1,
+        method_score: focusedSlot.confluence ?? 1,
         checks: [],
         reason: focusedSlot.entry_reason,
         setup_type: "RUNNING_TRADE",
@@ -240,20 +319,77 @@ export default function Home() {
       }
     : null;
 
-  const chartBaseHigh = activeBrain === "M5" ? (data?.base_m5_high ?? null) : (data?.base_high ?? null);
-  const chartBaseLow = activeBrain === "M5" ? (data?.base_m5_low ?? null) : (data?.base_low ?? null);
+  const useM15Base = focusedSlot?.timeframe === "15m" || timeframe === "15m";
+  const chartBaseHigh = useM15Base ? (data?.base_high ?? data?.base_m5_high ?? null) : (data?.base_m5_high ?? data?.base_high ?? null);
+  const chartBaseLow = useM15Base ? (data?.base_low ?? data?.base_m5_low ?? null) : (data?.base_m5_low ?? data?.base_low ?? null);
 
   const isHighSpread =
-    data?.spread != null && data?.max_spread != null && data.spread > (activeBrain === "M5" ? 0.3 : data.max_spread);
+    data?.spread != null && data?.max_spread != null && data.spread > data.max_spread;
   const activeStats = activeTab === "live" ? liveStats : (report?.full ?? null);
+  const year2026 = activeTab === "full" ? (report?.year_2026 ?? null) : null;
 
   const handleSelectSlot = (slot: SlotState) => {
     setSelectedSlotId(slot.id);
-    if (slot.brain !== activeBrain) setActiveBrain(slot.brain);
+    if (activeBrain !== "ALL" && slot.id !== activeBrain) {
+      setActiveBrain("ALL");
+    }
   };
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 font-sans">
+      {/* 10-Second Auto-Dismiss Toast Notifications */}
+      {toasts.length > 0 && (
+        <div
+          className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-[340px] max-w-[calc(100vw-2rem)] pointer-events-none"
+          aria-live="polite"
+        >
+          {toasts.map((toast) => {
+            const isCancel = toast.kind === "ABA_CANCEL";
+            const isWarn = toast.kind === "RUNNING_WARN";
+            const isLock = toast.kind === "LOCK";
+            const cls = isCancel
+              ? "bg-rose-50 border-rose-300 text-rose-950"
+              : isWarn
+              ? "bg-amber-50 border-amber-300 text-amber-950"
+              : isLock
+              ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+              : "bg-white border-slate-300 text-slate-900";
+            const icon = isCancel ? (
+              <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            ) : isWarn ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            ) : isLock ? (
+              <Lock className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+            );
+            return (
+              <div
+                key={toast.id}
+                className={`pointer-events-auto rounded-xl border shadow-lg p-3 text-xs flex items-start gap-2.5 ${cls}`}
+              >
+                {icon}
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <div className="font-bold leading-snug">{toast.title}</div>
+                  <div className="text-[11px] leading-relaxed opacity-90">{toast.reason}</div>
+                  <div className="text-[10px] font-mono opacity-60 pt-0.5">
+                    Auto-tutup 10 detik
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(toast.id)}
+                  aria-label="Tutup notifikasi"
+                  className="p-0.5 rounded hover:bg-black/10 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">
         <div className="max-w-[1440px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
@@ -300,7 +436,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>Dual-Brain 12 Slot Independen • TP 1:3.0 &amp; Lock +0.60R→+0.15R</span>
+                <span>5 Otak Besar (C3) • SL Maks $10 • TP 1:3.0 &amp; Lock +0.60R→+0.15R</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -308,13 +444,7 @@ export default function Home() {
                       {data.session}
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Otak 1 M15: {m15RunCnt}R/{m15AbaCnt}A
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
-                      Otak 2 M5: {m5RunCnt}R/{m5AbaCnt}A
-                    </span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border bg-indigo-50 text-indigo-700 border-indigo-200">
-                      M3: 24J
+                      Aktif: {totalRunCnt}R / {totalAbaCnt}A
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">
                       Spread: ${data.spread?.toFixed(2)}
@@ -392,8 +522,7 @@ export default function Home() {
           <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>
-              <strong>Spread Tinggi:</strong> ${data?.spread?.toFixed(2)} &gt; batas{" "}
-              {activeBrain === "M5" ? "$0.30" : `$${data?.max_spread?.toFixed(2)}`}. Entry baru ditahan otomatis.
+              <strong>Spread Tinggi:</strong> ${data?.spread?.toFixed(2)} &gt; batas M15 ${data?.max_spread?.toFixed(2)} (M5: $0.30). Entry baru yang melewati batas ditahan otomatis.
             </span>
           </div>
         )}
@@ -412,9 +541,9 @@ export default function Home() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="w-2.5 h-0.5 bg-slate-500 inline-block" />{" "}
-                    {activeBrain === "M5" ? "Base N1 (M5)" : "Base M1 (M15)"}
+                    {useM15Base ? "Base M1 (M15)" : "Base N1 (M5)"}
                   </span>
-                  {activeBrain === "M15" && (
+                  {(activeBrain === "ALL" || activeBrain === "B2") && (
                     <span className="flex items-center gap-1.5">
                       <span className="w-2.5 h-0.5 bg-indigo-500 inline-block" /> M3 FVG (M15)
                     </span>
@@ -427,7 +556,8 @@ export default function Home() {
                   </span>
                   {focusedSlot && (
                     <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 font-semibold text-[11px]">
-                      Fokus Chart: {focusedSlot.id} {focusedSlot.direction}
+                      Fokus Chart: {focusedSlot.id}
+                      {focusedSlot.trigger_setup ? ` (${focusedSlot.trigger_setup})` : ""} {focusedSlot.direction}
                     </span>
                   )}
                 </div>
@@ -451,7 +581,7 @@ export default function Home() {
                 baseLow={chartBaseLow}
                 supplyZone={data?.supply_zone ?? null}
                 demandZone={data?.demand_zone ?? null}
-                fvgZone={activeBrain === "M15" ? (data?.fvg_zone ?? null) : null}
+                fvgZone={activeBrain === "ALL" || activeBrain === "B2" ? (data?.fvg_zone ?? null) : null}
               />
             </div>
 
@@ -473,18 +603,19 @@ export default function Home() {
                       activeTab === "full" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    Referensi Backtest 7 Thn
+                    Referensi Backtest 7 Thn (M1)
                   </button>
                 </div>
                 {activeTab === "live" ? (
                   <span className="text-[11px] font-mono text-slate-500">
-                    Permanen • otomatis tercatat saat TP / Lock +0.15R / SL kena
+                    Permanen • semua metode digabung (B1–B5 + riwayat lama)
                   </span>
                 ) : (
                   report?.bars && (
                     <span className="text-[11px] font-mono text-slate-500">
+                      {report.bars.m1 ? `M1 ${report.bars.m1.toLocaleString()} • ` : ""}
                       M5 {report.bars.m5.toLocaleString()} • M15 {report.bars.m15.toLocaleString()}
-                      {report.bars.m30 ? ` • M30 ${report.bars.m30.toLocaleString()}` : ""} bar
+                      {report.hard_sl_cap_usd ? ` • SL≤$${report.hard_sl_cap_usd}` : ""}
                     </span>
                   )
                 )}
@@ -494,7 +625,10 @@ export default function Home() {
                 <>
                   {/* Summary Cards: ALWAYS combined ALL methods */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    <StatBox label="Total Semua Trade" value={`${activeStats.total_trades} (${activeStats.trades_per_day}/hr)`} />
+                    <StatBox
+                      label="Total Semua Trade"
+                      value={`${activeStats.total_trades} (${activeStats.trades_per_day}/hr)`}
+                    />
                     <StatBox
                       label="Win Rate (Semua)"
                       value={`${activeStats.win_rate}%`}
@@ -519,23 +653,25 @@ export default function Home() {
 
                   {/* Per-Brain Summary */}
                   {activeStats.by_brain && activeStats.by_brain.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                       {activeStats.by_brain.map((b) => (
                         <div
                           key={b.brain}
-                          className={`px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                            b.brain === "M15"
-                              ? "bg-emerald-50/50 border-emerald-200"
-                              : "bg-sky-50/50 border-sky-200"
+                          className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                            BRAIN_BADGE_STYLE[b.brain] ?? "bg-slate-50 border-slate-200 text-slate-800"
                           }`}
                         >
-                          <div>
-                            <div className="font-bold text-slate-900">{b.name}</div>
-                            <div className="text-[11px] font-mono text-slate-600">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{b.name}</div>
+                            {b.members && (
+                              <div className="text-[10px] text-slate-600 truncate">{b.members}</div>
+                            )}
+                            <div className="text-[10px] font-mono text-slate-600">
                               n={b.trades} ({b.trades_per_day}/hr) • PF {b.pf}
+                              {b.avg_sl_usd != null ? ` • SL ~$${b.avg_sl_usd.toFixed(2)}` : ""}
                             </div>
                           </div>
-                          <div className="text-right font-mono">
+                          <div className="text-right font-mono shrink-0">
                             <div className="font-bold text-slate-900">WR {b.wr}%</div>
                             <div className={`text-[11px] font-bold ${b.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
                               {b.net_r >= 0 ? "+" : ""}
@@ -544,6 +680,42 @@ export default function Home() {
                           </div>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {/* Causal Confluence Breakdown (Backtest Report) */}
+                  {activeStats.by_confluence && activeStats.by_confluence.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Konfluensi Kausal Antar-Otak (-30..0 mnt) • Saran Ukuran Lot
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {activeStats.by_confluence.map((c) => {
+                          const lotHint = c.tier.startsWith("3+") ? "1.5×" : c.tier.startsWith("2/") ? "1.0×" : "0.5×";
+                          return (
+                            <div
+                              key={c.tier}
+                              className="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs flex items-center justify-between"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-900">
+                                  {c.tier}{" "}
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-slate-700 ml-1">
+                                    Lot {lotHint}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-600">
+                                  n={c.trades} • WR {c.wr}% • PF {c.pf}
+                                </div>
+                              </div>
+                              <div className={`font-mono font-bold ${c.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>
+                                {c.net_r >= 0 ? "+" : ""}
+                                {c.net_r}R
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 
@@ -567,15 +739,18 @@ export default function Home() {
                               <td className="py-1.5 pr-3">
                                 <span
                                   className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
-                                    s.brain === "M5"
-                                      ? "bg-sky-50 text-sky-700 border-sky-200"
-                                      : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    BRAIN_BADGE_STYLE[s.brain || s.setup] ?? "bg-slate-50 text-slate-600 border-slate-200"
                                   }`}
                                 >
-                                  {s.brain || (s.setup.startsWith("N") ? "M5" : "M15")}
+                                  {s.brain || s.setup}
                                 </span>
                               </td>
-                              <td className="py-1.5 pr-3 font-semibold text-slate-800">{s.name}</td>
+                              <td className="py-1.5 pr-3 font-semibold text-slate-800">
+                                {s.name}
+                                {s.members && (
+                                  <div className="text-[10px] font-normal text-slate-500">{s.members}</div>
+                                )}
+                              </td>
                               <td className="py-1.5 pr-3 font-mono">{s.trades}</td>
                               <td className="py-1.5 pr-3 font-mono">{s.wr}%</td>
                               <td
@@ -620,12 +795,47 @@ export default function Home() {
                     </div>
                   )}
 
+                  {/* 2026 Monthly Breakdown (Backtest Report) */}
+                  {year2026 && year2026.by_month && year2026.by_month.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold uppercase tracking-wider text-slate-500">
+                          Bulanan 2026 (M1 Real)
+                        </span>
+                        <span className="font-mono text-slate-700">
+                          n={year2026.total_trades} ({year2026.trades_per_day}/hr) • WR {year2026.win_rate}% • PF {year2026.profit_factor} •{" "}
+                          <strong className={year2026.net_r >= 0 ? "text-[#089981]" : "text-[#f23645]"}>
+                            {year2026.net_r >= 0 ? "+" : ""}
+                            {year2026.net_r}R
+                          </strong>
+                          {year2026.avg_sl_usd != null ? ` • SL ~$${year2026.avg_sl_usd.toFixed(2)}` : ""}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {year2026.by_month.map((m) => (
+                          <div
+                            key={m.month}
+                            className={`px-2 py-1 rounded border text-[10px] font-mono ${
+                              m.net_r >= 0
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                : "bg-rose-50 border-rose-200 text-rose-700"
+                            }`}
+                          >
+                            <span className="font-bold">{MONTH_LABELS[m.month] || m.month}:</span>{" "}
+                            {m.net_r >= 0 ? "+" : ""}
+                            {m.net_r}R <span className="text-slate-500">({m.wr}%, n={m.trades})</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Trade History Table */}
                   {activeStats.trades.length > 0 ? (() => {
                     const filteredTrades =
                       methodFilter === "ALL"
                         ? activeStats.trades
-                        : activeStats.trades.filter((t) => t.setup === methodFilter);
+                        : activeStats.trades.filter((t) => t.setup === methodFilter || t.brain === methodFilter);
                     return (
                       <div className="pt-2 border-t border-slate-200 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -655,7 +865,7 @@ export default function Home() {
                             <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
                               <tr>
                                 <th className="py-1.5 px-2.5">Waktu (UTC)</th>
-                                <th className="py-1.5 px-2">Metode</th>
+                                <th className="py-1.5 px-2">Otak</th>
                                 <th className="py-1.5 px-2">Arah</th>
                                 <th className="py-1.5 px-2">TF</th>
                                 <th className="py-1.5 px-2">Entry</th>
@@ -672,7 +882,17 @@ export default function Home() {
                                   <td className="py-1.5 px-2.5 text-slate-600 whitespace-nowrap">
                                     {t.time_iso.slice(0, 16).replace("T", " ")}
                                   </td>
-                                  <td className="py-1.5 px-2 font-sans font-semibold text-slate-800">{t.setup}</td>
+                                  <td className="py-1.5 px-2 font-sans whitespace-nowrap">
+                                    <span className="font-semibold text-slate-800">
+                                      {t.setup}
+                                      {t.trigger_setup && t.trigger_setup !== t.setup ? ` (${t.trigger_setup})` : ""}
+                                    </span>
+                                    {t.confluence != null && t.confluence >= 2 && (
+                                      <span className="ml-1 px-1 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-mono font-bold">
+                                        {t.confluence}/5
+                                      </span>
+                                    )}
+                                  </td>
                                   <td
                                     className={`py-1.5 px-2 font-bold ${
                                       t.direction === "BUY" ? "text-[#089981]" : "text-[#f23645]"
@@ -682,7 +902,12 @@ export default function Home() {
                                   </td>
                                   <td className="py-1.5 px-2 text-slate-500">{t.timeframe}</td>
                                   <td className="py-1.5 px-2">{t.entry.toFixed(2)}</td>
-                                  <td className="py-1.5 px-2 text-rose-600">{t.sl.toFixed(2)}</td>
+                                  <td className="py-1.5 px-2 text-rose-600 whitespace-nowrap">
+                                    {t.sl.toFixed(2)}
+                                    {t.sl_usd != null && (
+                                      <span className="text-[9px] text-slate-400 ml-1">(${t.sl_usd.toFixed(1)})</span>
+                                    )}
+                                  </td>
                                   <td className="py-1.5 px-2 text-emerald-600">{t.tp2.toFixed(2)}</td>
                                   <td className="py-1.5 px-2 font-sans">
                                     <span
@@ -713,7 +938,7 @@ export default function Home() {
                     );
                   })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
-                      Belum ada riwayat trade live. Setiap sinyal dari 12 slot yang selesai (TP 1:3.0 / Lock +0.15R / SL) akan otomatis tercatat di sini.
+                      Belum ada riwayat trade live. Setiap sinyal dari 5 Otak Besar yang selesai (TP 1:3.0 / Lock +0.15R / SL) akan otomatis tercatat di sini.
                     </div>
                   )}
                 </>
@@ -721,7 +946,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right: Konteks Pasar + 2-Brain Tabs + Multi-Card RUNNING & ABA-ABA */}
+          {/* Right: Konteks Pasar + 5 Otak Besar Filter + Multi-Card RUNNING & ABA-ABA */}
           <div className="order-1 lg:order-2 lg:col-span-4 space-y-4">
             {/* Konteks Pasar */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2">
@@ -744,78 +969,63 @@ export default function Home() {
               </div>
               {data?.four_tf_label && (
                 <div className="px-2.5 py-1.5 rounded bg-sky-50/70 border border-sky-200 text-[11px] font-mono text-sky-900 flex items-center justify-between gap-2">
-                  <span className="font-sans font-semibold text-sky-700">4-TF (Otak 2):</span>
+                  <span className="font-sans font-semibold text-sky-700">Bias 4-TF:</span>
                   <span className="truncate">{data.four_tf_label}</span>
                 </div>
               )}
             </div>
 
-            {/* 2 Brain Switcher Tabs */}
+            {/* 5 Otak Besar Switcher Strip */}
             <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs space-y-1.5">
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => setActiveBrain("M15")}
-                  className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
-                    activeBrain === "M15"
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  <div className="text-[11px] font-bold flex items-center gap-1">
-                    <Layers className="w-3.5 h-3.5 shrink-0" /> Otak 1: M15
-                  </div>
-                  <div className="flex items-center justify-between mt-0.5 text-[10px] font-mono">
-                    <span className={activeBrain === "M15" ? "text-slate-300" : "text-slate-500"}>
-                      M1 / M3 / M4
-                    </span>
-                    <span className="flex items-center gap-1">
-                      {m15RunCnt > 0 && (
-                        <span className="px-1.5 rounded bg-emerald-500 text-white font-bold">{m15RunCnt}R</span>
-                      )}
-                      {m15AbaCnt > 0 && (
-                        <span className="px-1.5 rounded bg-amber-500 text-white font-bold">{m15AbaCnt}A</span>
-                      )}
-                    </span>
-                  </div>
-                </button>
-                <button
-                  onClick={() => setActiveBrain("M5")}
-                  className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
-                    activeBrain === "M5"
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  <div className="text-[11px] font-bold flex items-center gap-1">
-                    <Layers className="w-3.5 h-3.5 shrink-0" /> Otak 2: M5
-                  </div>
-                  <div className="flex items-center justify-between mt-0.5 text-[10px] font-mono">
-                    <span className={activeBrain === "M5" ? "text-slate-300" : "text-slate-500"}>
-                      N1 – N9
-                    </span>
-                    <span className="flex items-center gap-1">
-                      {m5RunCnt > 0 && (
-                        <span className="px-1.5 rounded bg-emerald-500 text-white font-bold">{m5RunCnt}R</span>
-                      )}
-                      {m5AbaCnt > 0 && (
-                        <span className="px-1.5 rounded bg-amber-500 text-white font-bold">{m5AbaCnt}A</span>
-                      )}
-                    </span>
-                  </div>
-                </button>
+              <div className="grid grid-cols-3 gap-1.5">
+                {BRAIN_TABS.map((bt) => {
+                  const subSlots = bt === "ALL" ? slots : slots.filter((s) => s.id === bt);
+                  const rCnt = subSlots.filter((s) => s.status === "RUNNING").length;
+                  const aCnt = subSlots.filter((s) => s.status === "ABA_ABA").length;
+                  const isActive = activeBrain === bt;
+                  return (
+                    <button
+                      key={bt}
+                      onClick={() => setActiveBrain(bt)}
+                      className={`px-2 py-1.5 rounded-lg border text-left transition cursor-pointer ${
+                        isActive
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold flex items-center justify-between gap-1">
+                        <span className="flex items-center gap-1">
+                          {bt === "ALL" && <Layers className="w-3 h-3 shrink-0" />}
+                          {bt === "ALL" ? "Semua" : bt}
+                        </span>
+                        <span className="flex items-center gap-0.5 text-[9px] font-mono">
+                          {rCnt > 0 && (
+                            <span className="px-1 rounded bg-emerald-500 text-white font-bold">{rCnt}R</span>
+                          )}
+                          {aCnt > 0 && (
+                            <span className="px-1 rounded bg-amber-500 text-white font-bold">{aCnt}A</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className={`text-[10px] truncate ${isActive ? "text-slate-300" : "text-slate-500"}`}>
+                        {bt === "ALL" ? "5 Otak Besar" : BRAIN_SHORT[bt]}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-              {(otherRunCnt > 0 || otherAbaCnt > 0) && (
+              {activeBrain !== "ALL" && (otherActiveRunCnt > 0 || otherActiveAbaCnt > 0) && (
                 <button
-                  onClick={() => setActiveBrain(otherBrain)}
+                  onClick={() => setActiveBrain("ALL")}
                   className="w-full text-[11px] px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition cursor-pointer flex items-center justify-between"
                 >
                   <span>
-                    Di <strong>Otak {otherBrain === "M15" ? "1 (M15)" : "2 (M5)"}</strong> ada:{" "}
-                    {otherRunCnt > 0 ? `${otherRunCnt} RUNNING` : ""}
-                    {otherRunCnt > 0 && otherAbaCnt > 0 ? " • " : ""}
-                    {otherAbaCnt > 0 ? `${otherAbaCnt} ABA-ABA` : ""}
+                    Di otak lain ada:{" "}
+                    {otherActiveRunCnt > 0 ? `${otherActiveRunCnt} RUNNING` : ""}
+                    {otherActiveRunCnt > 0 && otherActiveAbaCnt > 0 ? " • " : ""}
+                    {otherActiveAbaCnt > 0 ? `${otherActiveAbaCnt} ABA-ABA` : ""}
                   </span>
-                  <span className="font-bold">Lihat →</span>
+                  <span className="font-bold">Lihat Semua →</span>
                 </button>
               )}
             </div>
@@ -845,38 +1055,53 @@ export default function Home() {
             ))}
 
             {/* Multiple Simultaneous ABA-ABA Cards */}
-            {abaInActive.map((slot) => (
-              <AbaSlotCard
-                key={slot.id}
-                slot={slot}
-                price={data?.price ?? null}
-                baseHigh={slot.id === "N1" ? (data?.base_m5_high ?? null) : slot.id === "M1" ? (data?.base_high ?? null) : null}
-                baseLow={slot.id === "N1" ? (data?.base_m5_low ?? null) : slot.id === "M1" ? (data?.base_low ?? null) : null}
-                onSelect={() => handleSelectSlot(slot)}
-              />
-            ))}
+            {abaInActive.map((slot) => {
+              const abaTrig = slot.aba_aba?.setup;
+              return (
+                <AbaSlotCard
+                  key={slot.id}
+                  slot={slot}
+                  price={data?.price ?? null}
+                  baseHigh={
+                    abaTrig === "N1" || abaTrig === "N5"
+                      ? (data?.base_m5_high ?? null)
+                      : abaTrig === "M1"
+                      ? (data?.base_high ?? null)
+                      : null
+                  }
+                  baseLow={
+                    abaTrig === "N1" || abaTrig === "N5"
+                      ? (data?.base_m5_low ?? null)
+                      : abaTrig === "M1"
+                      ? (data?.base_low ?? null)
+                      : null
+                  }
+                  onSelect={() => handleSelectSlot(slot)}
+                />
+              );
+            })}
 
             {runningInActive.length === 0 && abaInActive.length === 0 && (
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex items-start gap-2 text-xs text-slate-600">
                 <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                 <span>
-                  Belum ada sinyal aktif / ABA-ABA di{" "}
-                  <strong>{activeBrain === "M15" ? "Otak 1 (M15)" : "Otak 2 (M5)"}</strong>. Semua slot tetap memantau 24/7 secara independen.
+                  Belum ada sinyal aktif / ABA-ABA{" "}
+                  <strong>{activeBrain === "ALL" ? "di 5 Otak Besar" : `di ${activeBrain}`}</strong>. Semua otak memantau 24/7 secara independen dengan SL maks $10.
                 </span>
               </div>
             )}
 
-            {/* All Slots Status List for Active Brain */}
+            {/* Compact Status List for 5 Otak Besar */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Status Slot {activeBrain === "M15" ? "Otak 1 (M15)" : "Otak 2 (M5)"}
+                  Status 5 Otak Besar
                 </h2>
                 <span className="text-[10px] font-mono text-slate-500">
-                  TP 1:3.0 • Lock +0.60R→+0.15R
+                  SL≤$10 • TP 1:3.0 • Lock +0.15R
                 </span>
               </div>
-              {(activeBrainSlots.length > 0 ? activeBrainSlots : waitInActive).map((slot) => (
+              {activeBrainSlots.map((slot) => (
                 <div
                   key={slot.id}
                   onClick={() => slot.status === "RUNNING" && handleSelectSlot(slot)}
@@ -891,15 +1116,26 @@ export default function Home() {
                   <div className="flex items-center justify-between font-semibold gap-2">
                     <span className={slot.status === "RUNNING" ? "text-emerald-800" : "text-slate-800"}>
                       {slot.name}
+                      {slot.trigger_setup && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono text-slate-700">
+                          {slot.trigger_setup}
+                        </span>
+                      )}
                     </span>
-                    {slot.status === "RUNNING" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#089981] shrink-0" />
-                    ) : slot.status === "ABA_ABA" ? (
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    ) : (
-                      <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {slot.warning && <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
+                      {slot.status === "RUNNING" ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#089981]" />
+                      ) : slot.status === "ABA_ABA" ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                    </div>
                   </div>
+                  {slot.members && (
+                    <div className="text-[10px] text-slate-500 mt-0.5">{slot.members}</div>
+                  )}
                   <div className="text-[11px] text-slate-600 mt-0.5">{slot.detail}</div>
                 </div>
               ))}
@@ -929,6 +1165,7 @@ function RunningSlotCard({
   const pnlUsd = slot.pnl_usd ?? 0;
   const pnlR = slot.pnl_r ?? 0;
   const slDistUsd = slot.sl_usd ?? (slot.entry != null && slot.sl != null ? Math.abs(slot.entry - slot.sl) : null);
+  const conf = confluenceBadge(slot.confluence);
 
   return (
     <div
@@ -942,7 +1179,10 @@ function RunningSlotCard({
           <Target className="w-3.5 h-3.5" />
           {slot.id} • {isFocused ? "Di Chart" : "Klik fokus"}
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${conf.cls}`}>
+            Konfluensi {conf.label}
+          </span>
           <span
             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
               isBuy ? "bg-[#089981] text-white" : "bg-[#f23645] text-white"
@@ -950,14 +1190,23 @@ function RunningSlotCard({
           >
             RUNNING {slot.direction}
           </span>
-          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
-            Auto TP/Lock/SL
-          </span>
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-slate-800">{slot.name}</div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
+            <span>{slot.name}</span>
+            {slot.trigger_setup && (
+              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-mono font-bold text-slate-700">
+                Dipicu: {slot.trigger_setup}
+              </span>
+            )}
+          </div>
+          {slot.members && (
+            <div className="text-[10px] text-slate-600 mt-0.5">{slot.members}</div>
+          )}
+        </div>
         {confirmClose ? (
           <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
@@ -994,6 +1243,17 @@ function RunningSlotCard({
         )}
       </div>
 
+      {/* Non-auto-cut Weakening Warning Strip */}
+      {slot.warning && (
+        <div className="bg-amber-100 border border-amber-400 rounded-lg p-2.5 flex items-start gap-2 text-amber-950 text-[11px]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <div className="leading-snug">
+            <strong>Melemah (Tidak auto-cut):</strong> {slot.warning} Pertimbangkan{" "}
+            <strong>Tutup Layer</strong> manual jika zona sudah tidak meyakinkan.
+          </div>
+        </div>
+      )}
+
       <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs space-y-1 font-mono">
         <div className="flex justify-between">
           <span className="font-sans text-slate-500">Floating P&amp;L</span>
@@ -1004,7 +1264,8 @@ function RunningSlotCard({
           </span>
         </div>
         <div className="text-[11px] text-slate-600">
-          Risiko SL Awal: {slDistUsd !== null ? `${slDistUsd.toFixed(2)}$ (${(slDistUsd * 10).toFixed(0)} pip)` : "--"}
+          Risiko SL Awal (maks $10):{" "}
+          {slDistUsd !== null ? `${slDistUsd.toFixed(2)}$ (${(slDistUsd * 10).toFixed(0)} pip)` : "--"}
         </div>
       </div>
 
@@ -1108,11 +1369,17 @@ function AbaSlotCard({
   const aba = slot.aba_aba;
   if (!aba) return null;
   const isBuyAba = aba.direction === "BUY";
+  const conf = confluenceBadge(slot.confluence);
 
   let baseProgressPct: number | null = null;
   let distToEntryUsd: number | null = null;
   let distToCancelUsd: number | null = null;
-  if ((slot.id === "M1" || slot.id === "N1" || slot.id === "N5") && baseHigh !== null && baseLow !== null && price !== null) {
+  if (
+    (aba.setup === "M1" || aba.setup === "N1" || aba.setup === "N5") &&
+    baseHigh !== null &&
+    baseLow !== null &&
+    price !== null
+  ) {
     const span = Math.max(baseHigh - baseLow, 0.01);
     distToEntryUsd = Math.max(0, isBuyAba ? baseHigh - price : price - baseLow);
     distToCancelUsd = Math.max(0, isBuyAba ? price - baseLow : baseHigh - price);
@@ -1125,18 +1392,32 @@ function AbaSlotCard({
       onClick={onSelect}
       className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 shadow-xs space-y-2 text-xs cursor-pointer"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-bold uppercase tracking-wider text-amber-900 text-[11px] flex items-center gap-1.5">
           <Target className="w-3.5 h-3.5" />
           ABA-ABA • {slot.id}
         </span>
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">
-          SIAP {aba.direction}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${conf.cls}`}>
+            {conf.label}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">
+            SIAP {aba.direction}
+          </span>
+        </div>
       </div>
 
       <div className="bg-white border border-amber-200 rounded-lg p-2.5 space-y-1.5">
-        <div className="font-bold text-slate-900">{aba.name}</div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="font-bold text-slate-900">{slot.name}</div>
+          <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-mono font-bold text-amber-900">
+            Dipicu: {aba.setup}
+          </span>
+        </div>
+        {slot.members && (
+          <div className="text-[10px] text-slate-500">{slot.members}</div>
+        )}
+        <div className="text-[11px] font-medium text-slate-700">{aba.name}</div>
         {aba.reason && (
           <div className="text-sky-900 bg-sky-50 border border-sky-200 rounded px-2 py-1.5 leading-relaxed">
             <span className="font-semibold">Alasan Rencana Entry:</span>{" "}

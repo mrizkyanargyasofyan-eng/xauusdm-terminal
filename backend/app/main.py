@@ -19,7 +19,8 @@ from .market_data import (
     get_current_session_label,
 )
 from .news_filter import get_news_guard
-from .triple_edge import TRIPLE_CFG, LiveTripleTracker, get_live_trades_stats
+from .five_brains import LiveFiveBrainTracker
+from .triple_edge import TRIPLE_CFG, get_live_trades_stats
 
 _bg_task: asyncio.Task[Any] | None = None
 
@@ -29,11 +30,11 @@ async def _background_monitor() -> None:
     global _last_live_tick
     while True:
         try:
-            df_m5 = (await asyncio.to_thread(fetch_xauusd_candles, "5m", 200))[0]
-            df_m15 = (await asyncio.to_thread(fetch_xauusd_candles, "15m", 200))[0]
-            df_m30 = (await asyncio.to_thread(fetch_xauusd_candles, "30m", 200))[0]
-            df_h1 = (await asyncio.to_thread(fetch_xauusd_candles, "1h", 200))[0]
-            df_h4 = (await asyncio.to_thread(fetch_xauusd_candles, "4h", 200))[0]
+            df_m5 = (await asyncio.to_thread(fetch_xauusd_candles, "5m", 250))[0]
+            df_m15 = (await asyncio.to_thread(fetch_xauusd_candles, "15m", 320))[0]
+            df_m30 = (await asyncio.to_thread(fetch_xauusd_candles, "30m", 320))[0]
+            df_h1 = (await asyncio.to_thread(fetch_xauusd_candles, "1h", 320))[0]
+            df_h4 = (await asyncio.to_thread(fetch_xauusd_candles, "4h", 320))[0]
             tick_price, tick_ts = await asyncio.to_thread(fetch_live_tick)
             if tick_price is not None and tick_ts is not None:
                 _last_live_tick = (tick_price, tick_ts)
@@ -63,7 +64,7 @@ async def lifespan(_app: FastAPI):
             _bg_task.cancel()
 
 
-app = FastAPI(title="XAUUSDm Dual-Brain Terminal", version="7.0.0", lifespan=lifespan)
+app = FastAPI(title="XAUUSDm 5-Brain Terminal", version="8.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -73,7 +74,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-tracker = LiveTripleTracker(TRIPLE_CFG)
+tracker = LiveFiveBrainTracker(TRIPLE_CFG)
 _last_live_tick: tuple[float, int] | None = None
 REPORT_PATH = Path(__file__).resolve().parent.parent / "models" / "triple_edge_report.json"
 
@@ -156,6 +157,7 @@ def _build_payload(
         "tp1_hit": ev["tp1_hit"],
         "aba_aba": ev["aba_aba"],
         "slots": ev.get("slots", []),
+        "alerts": ev.get("alerts", []),
         "news_guard": ev.get("news_guard"),
         "open_monday_blocked": ev.get("open_monday_blocked", False),
     }
@@ -168,7 +170,7 @@ def news_status() -> dict[str, Any]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "version": "7.0-dual-brain"}
+    return {"status": "ok", "version": "8.0-five-brains-c3-sl10"}
 
 
 @app.post("/api/reset-trade")
@@ -213,11 +215,11 @@ def get_market(
 ) -> dict[str, Any]:
     global _last_live_tick
     df_chart, source = fetch_xauusd_candles(timeframe=timeframe, limit=limit)
-    df_m5 = df_chart if timeframe == "5m" else fetch_xauusd_candles(timeframe="5m", limit=200)[0]
-    df_m15 = df_chart if timeframe == "15m" else fetch_xauusd_candles(timeframe="15m", limit=200)[0]
-    df_m30 = df_chart if timeframe == "30m" else fetch_xauusd_candles(timeframe="30m", limit=200)[0]
-    df_h1 = df_chart if timeframe == "1h" else fetch_xauusd_candles(timeframe="1h", limit=200)[0]
-    df_h4 = df_chart if timeframe == "4h" else fetch_xauusd_candles(timeframe="4h", limit=200)[0]
+    df_m5 = df_chart if timeframe == "5m" else fetch_xauusd_candles(timeframe="5m", limit=250)[0]
+    df_m15 = df_chart if timeframe == "15m" else fetch_xauusd_candles(timeframe="15m", limit=320)[0]
+    df_m30 = df_chart if timeframe == "30m" else fetch_xauusd_candles(timeframe="30m", limit=320)[0]
+    df_h1 = df_chart if timeframe == "1h" else fetch_xauusd_candles(timeframe="1h", limit=320)[0]
+    df_h4 = df_chart if timeframe == "4h" else fetch_xauusd_candles(timeframe="4h", limit=320)[0]
 
     tick_price, tick_ts = fetch_live_tick()
     if tick_price is not None and tick_ts is not None:
@@ -253,11 +255,11 @@ async def stream_market(
     await websocket.accept()
     try:
         df_chart, source = await asyncio.to_thread(fetch_xauusd_candles, timeframe, 250)
-        df_m5 = df_chart if timeframe == "5m" else (await asyncio.to_thread(fetch_xauusd_candles, "5m", 200))[0]
-        df_m15 = df_chart if timeframe == "15m" else (await asyncio.to_thread(fetch_xauusd_candles, "15m", 200))[0]
-        df_m30 = df_chart if timeframe == "30m" else (await asyncio.to_thread(fetch_xauusd_candles, "30m", 200))[0]
-        df_h1 = df_chart if timeframe == "1h" else (await asyncio.to_thread(fetch_xauusd_candles, "1h", 200))[0]
-        df_h4 = df_chart if timeframe == "4h" else (await asyncio.to_thread(fetch_xauusd_candles, "4h", 200))[0]
+        df_m5 = df_chart if timeframe == "5m" else (await asyncio.to_thread(fetch_xauusd_candles, "5m", 250))[0]
+        df_m15 = df_chart if timeframe == "15m" else (await asyncio.to_thread(fetch_xauusd_candles, "15m", 320))[0]
+        df_m30 = df_chart if timeframe == "30m" else (await asyncio.to_thread(fetch_xauusd_candles, "30m", 320))[0]
+        df_h1 = df_chart if timeframe == "1h" else (await asyncio.to_thread(fetch_xauusd_candles, "1h", 320))[0]
+        df_h4 = df_chart if timeframe == "4h" else (await asyncio.to_thread(fetch_xauusd_candles, "4h", 320))[0]
         tick_count = 0
 
         while True:
@@ -266,19 +268,19 @@ async def stream_market(
                     new_c, new_src = await asyncio.to_thread(fetch_xauusd_candles, timeframe, 250)
                     if "Spot" in new_src:
                         df_chart, source = new_c, new_src
-                    new_m5, s5 = await asyncio.to_thread(fetch_xauusd_candles, "5m", 200)
+                    new_m5, s5 = await asyncio.to_thread(fetch_xauusd_candles, "5m", 250)
                     if "Spot" in s5:
                         df_m5 = new_m5
-                    new_m15, s15 = await asyncio.to_thread(fetch_xauusd_candles, "15m", 200)
+                    new_m15, s15 = await asyncio.to_thread(fetch_xauusd_candles, "15m", 320)
                     if "Spot" in s15:
                         df_m15 = new_m15
-                    new_m30, s30 = await asyncio.to_thread(fetch_xauusd_candles, "30m", 200)
+                    new_m30, s30 = await asyncio.to_thread(fetch_xauusd_candles, "30m", 320)
                     if "Spot" in s30:
                         df_m30 = new_m30
-                    new_h1, sh1 = await asyncio.to_thread(fetch_xauusd_candles, "1h", 200)
+                    new_h1, sh1 = await asyncio.to_thread(fetch_xauusd_candles, "1h", 320)
                     if "Spot" in sh1:
                         df_h1 = new_h1
-                    new_h4, sh4 = await asyncio.to_thread(fetch_xauusd_candles, "4h", 200)
+                    new_h4, sh4 = await asyncio.to_thread(fetch_xauusd_candles, "4h", 320)
                     if "Spot" in sh4:
                         df_h4 = new_h4
 

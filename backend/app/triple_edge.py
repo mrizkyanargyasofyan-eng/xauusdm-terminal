@@ -179,7 +179,15 @@ def get_live_trades_stats() -> dict[str, Any]:
         max_dd = max(max_dd, peak - eq)
 
     by_setup = []
-    for sid in ALL_SETUP_IDS:
+    five_brain_labels = {
+        "B1": "B1: Breakout",
+        "B2": "B2: Pullback",
+        "B3": "B3: SNR / OB / IFVG",
+        "B4": "B4: Sweep Sniper",
+        "B5": "B5: Trendline MTF",
+    }
+    ordered_setups = ("B1", "B2", "B3", "B4", "B5") + ALL_SETUP_IDS
+    for sid in ordered_setups:
         sub = [t for t in trades if t["setup"] == sid]
         if not sub:
             continue
@@ -187,8 +195,8 @@ def get_live_trades_stats() -> dict[str, Any]:
         by_setup.append(
             {
                 "setup": sid,
-                "name": SETUP_NAMES.get(sid, sid),
-                "brain": SETUP_BRAIN.get(sid, "M15"),
+                "name": five_brain_labels.get(sid) or SETUP_NAMES.get(sid, sid),
+                "brain": sid if sid in five_brain_labels else SETUP_BRAIN.get(sid, "M15"),
                 "trades": len(sub),
                 "wr": round(sum(int(t["win"]) for t in sub) / len(sub) * 100.0, 1),
                 "net_r": round(float(srs.sum()), 2),
@@ -223,25 +231,37 @@ def get_live_trades_stats() -> dict[str, Any]:
         trading_days = 1
 
     by_brain = []
-    for bid in ("M15", "M5"):
-        sub = [t for t in trades if (t.get("brain") or SETUP_BRAIN.get(t["setup"], "M15")) == bid]
+    for bid in ("B1", "B2", "B3", "B4", "B5", "M15", "M5"):
+        sub = [t for t in trades if (t.get("brain") or SETUP_BRAIN.get(t["setup"], t["setup"])) == bid]
         if not sub:
             continue
         srs = np.array([float(t["pnl_r"]) for t in sub], dtype=float)
         gp_b = float(srs[srs > 0].sum())
         gl_b = float(abs(srs[srs < 0].sum()))
+        sl_vals = [
+            float(t["sl_usd"]) if t.get("sl_usd") is not None else abs(float(t["entry"]) - float(t["sl"]))
+            for t in sub
+            if t.get("sl_usd") is not None or (t.get("entry") is not None and t.get("sl") is not None)
+        ]
         by_brain.append(
             {
                 "brain": bid,
-                "name": BRAIN_LABELS[bid],
+                "name": five_brain_labels.get(bid) or BRAIN_LABELS.get(bid, bid),
                 "trades": len(sub),
                 "trades_per_day": round(len(sub) / trading_days, 2),
                 "wr": round(sum(int(t["win"]) for t in sub) / len(sub) * 100.0, 1),
                 "pf": round(gp_b / gl_b, 2) if gl_b > 0 else (99.0 if gp_b > 0 else 0.0),
                 "net_r": round(float(srs.sum()), 2),
                 "exp_r": round(float(srs.mean()), 3),
+                **({"avg_sl_usd": round(float(np.mean(sl_vals)), 2)} if sl_vals else {}),
             }
         )
+
+    all_sl_vals = [
+        float(t["sl_usd"]) if t.get("sl_usd") is not None else abs(float(t["entry"]) - float(t["sl"]))
+        for t in trades
+        if t.get("sl_usd") is not None or (t.get("entry") is not None and t.get("sl") is not None)
+    ]
 
     return {
         "total_trades": n,
@@ -253,6 +273,7 @@ def get_live_trades_stats() -> dict[str, Any]:
         "expectancy_r": round(float(rs.mean()), 3),
         "max_drawdown_r": round(max_dd, 2),
         "trades_per_day": round(n / trading_days, 2),
+        **({"avg_sl_usd": round(float(np.mean(all_sl_vals)), 2)} if all_sl_vals else {}),
         "by_setup": by_setup,
         "by_brain": by_brain,
         "by_year": [],

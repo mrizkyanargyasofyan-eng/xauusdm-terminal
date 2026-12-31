@@ -24,6 +24,7 @@ from pathlib import Path
 
 DATA_BACKTEST_DIR = Path(r"d:\data backtest")
 MT5_CSV_GLOB: dict[str, str] = {
+    "1m": "XAUUSDm_M1_*.csv",
     "5m": "XAUUSDm_M5_*.csv",
     "15m": "XAUUSDm_M15_*.csv",
     "30m": "XAUUSDm_M30_*.csv",
@@ -80,6 +81,38 @@ _http_session = creq.Session(impersonate="chrome")
 _last_spot_offset: float = -15.5
 _last_spot_calibration_ts: float = 0.0
 _last_spot_price: float | None = None
+_yf_warmup_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+
+
+def _get_yf_warmup(timeframe: Timeframe, ttl_sec: float = 900.0) -> pd.DataFrame:
+    """Cached GC=F historical warmup bars so EMA200 stays accurate despite Investing.com 160-bar cap."""
+    import time
+
+    now = time.time()
+    cached = _yf_warmup_cache.get(timeframe)
+    if cached is not None and (now - cached[0]) < ttl_sec and not cached[1].empty:
+        return cached[1]
+    yf_interval, period = (
+        ("1m", "1d")
+        if timeframe == "1m"
+        else ("5m", "5d")
+        if timeframe == "5m"
+        else ("15m", "30d")
+        if timeframe in ("15m", "30m")
+        else ("1h", "60d")
+    )
+    try:
+        df = _download_yf("GC=F", yf_interval, period)
+        if not df.empty:
+            if timeframe == "30m":
+                df = df.resample("30min").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+            elif timeframe == "4h":
+                df = df.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+            _yf_warmup_cache[timeframe] = (now, df)
+            return df
+    except Exception:
+        pass
+    return cached[1] if cached is not None else pd.DataFrame()
 
 
 def _calibrate_spot_offset(gc_price: float) -> float:
@@ -213,23 +246,11 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
     source = "XAUUSDm (Spot Live)"
 
     if df.empty or len(df) < 50:
-        yf_interval, period = (
-            ("1m", "1d")
-            if timeframe == "1m"
-            else ("5m", "5d")
-            if timeframe == "5m"
-            else ("15m", "30d")
-            if timeframe in ("15m", "30m")
-            else ("1h", "60d")
-        )
-        df = _download_yf("GC=F", yf_interval, period)
+        df = _get_yf_warmup(timeframe, ttl_sec=60.0)
         if not df.empty:
-            if timeframe == "30m":
-                df = df.resample("30min").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
-            elif timeframe == "4h":
-                df = df.resample("4h").agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
             gc_last = float(df.iloc[-1]["close"])
             offset = _calibrate_spot_offset(gc_last)
+            df = df.copy()
             for col in ["open", "high", "low", "close"]:
                 df[col] = df[col] + offset
             source = "XAUUSDm (Spot Synced)"
@@ -239,6 +260,22 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
     else:
         _last_spot_price = float(df.iloc[-1]["close"])
         _last_spot_calibration_ts = time.time()
+        # Stitch Spot-calibrated warmup bars before the 160 live Investing.com bars so EMA200 is exact!
+        if limit >= 200 and len(df) < limit and timeframe in ("15m", "30m", "1h", "4h"):
+            warm = _get_yf_warmup(timeframe, ttl_sec=900.0)
+            if not warm.empty:
+                first_spot_ts = df.index[0]
+                overlap = warm.index.intersection(df.index)
+                if len(overlap) > 0:
+                    seam_off = float((df.loc[overlap, "close"] - warm.loc[overlap, "close"]).median())
+                else:
+                    seam_off = float(df["close"].iloc[0] - warm["close"].iloc[-1])
+                older = warm[warm.index < first_spot_ts].copy()
+                if not older.empty:
+                    for col in ["open", "high", "low", "close"]:
+                        older[col] = older[col] + seam_off
+                    df = pd.concat([older, df]).sort_index()
+                    df = df[~df.index.duplicated(keep="last")]
 
     df = add_indicators(df)
     if len(df) > limit:
