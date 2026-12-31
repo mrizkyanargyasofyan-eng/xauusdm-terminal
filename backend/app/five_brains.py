@@ -638,6 +638,7 @@ class LiveFiveBrainTracker:
         self._brains: dict[str, dict[str, Any] | None] = _load_brain_slots()
         self._last_dir_ts: dict[str, dict[int, int]] = {bid: {1: 0, -1: 0} for bid in BRAIN_IDS}
         self._prev_aba: dict[str, dict[str, Any] | None] = {bid: None for bid in BRAIN_IDS}
+        self._aba_miss_since: dict[str, float | None] = {bid: None for bid in BRAIN_IDS}
         self._warned_ids: set[str] = set()
         self._recent_alerts: list[dict[str, Any]] = []
         self._alert_seq: int = 0
@@ -1098,23 +1099,58 @@ class LiveFiveBrainTracker:
             elif entry_pause_reason is not None and self._brains[bid] is None:
                 chosen_detail = entry_pause_reason
 
-            # Detect ABA-ABA -> WAIT cancellation (emit 10s toast with reason!)
+            # Detect ABA-ABA -> WAIT cancellation with 15s anti-flicker debounce & honest reason!
+            now_f = time.time()
             prev_a = self._prev_aba[bid]
-            if self._brains[bid] is None and prev_a is not None and chosen_aba is None:
-                why = filter_block_msg or entry_pause_reason or prev_a.get("invalidation") or "Kondisi setup/zona tidak lagi valid."
-                self._emit_cancel_throttled(
-                    f"aba-{bid}-{prev_a.get('setup', '')}",
-                    bid,
-                    f"ABA-ABA {BRAIN_NAMES[bid]} Batal",
-                    why,
-                    cooldown_s=20.0,
-                )
-            self._prev_aba[bid] = chosen_aba if self._brains[bid] is None else None
+            if self._brains[bid] is not None:
+                self._prev_aba[bid] = None
+                self._aba_miss_since[bid] = None
+                self._recent_alerts = [a for a in self._recent_alerts if not (a["kind"] == "ABA_CANCEL" and a["brain"] == bid)]
+            elif chosen_aba is not None:
+                self._prev_aba[bid] = chosen_aba
+                self._aba_miss_since[bid] = None
+                # Remove any stale cancel alert if ABA-ABA is active again
+                self._recent_alerts = [a for a in self._recent_alerts if not (a["kind"] == "ABA_CANCEL" and a["brain"] == bid)]
+            elif prev_a is not None:
+                explicit_why = filter_block_msg or entry_pause_reason
+                if explicit_why:
+                    self._emit_cancel_throttled(
+                        f"aba-{bid}-{prev_a.get('setup', '')}",
+                        bid,
+                        f"ABA-ABA {BRAIN_NAMES[bid]} Batal",
+                        explicit_why,
+                        cooldown_s=30.0,
+                    )
+                    self._prev_aba[bid] = None
+                    self._aba_miss_since[bid] = None
+                else:
+                    if self._aba_miss_since[bid] is None:
+                        self._aba_miss_since[bid] = now_f
+                    elif (now_f - self._aba_miss_since[bid]) >= 15.0:
+                        z_txt = str(prev_a.get("zone", "")).strip()
+                        why = (
+                            f"Harga ({price:.2f}) menjauh / kondisi zona {z_txt} ({prev_a.get('setup', '')}) tidak lagi terpenuhi selama >15 detik."
+                            if z_txt
+                            else f"Kondisi setup {prev_a.get('setup', '')} tidak lagi terpenuhi selama >15 detik."
+                        )
+                        self._emit_cancel_throttled(
+                            f"aba-{bid}-{prev_a.get('setup', '')}",
+                            bid,
+                            f"ABA-ABA {BRAIN_NAMES[bid]} Batal",
+                            why,
+                            cooldown_s=60.0,
+                        )
+                        self._prev_aba[bid] = None
+                        self._aba_miss_since[bid] = None
             brains_out.append(self._serialize_brain(bid, price, chosen_aba, chosen_detail, ts_int))
 
-        # Prune alerts older than 20s
+        # Prune alerts older than 20s and hide stale ABA_CANCEL for currently active brains
         now_wall = int(time.time())
-        fresh_alerts = [a for a in self._recent_alerts if (now_wall - a["ts"]) <= 20]
+        active_brain_ids = {s["id"] for s in brains_out if s["status"] in ("ABA_ABA", "RUNNING")}
+        fresh_alerts = [
+            a for a in self._recent_alerts
+            if (now_wall - a["ts"]) <= 20 and not (a["kind"] == "ABA_CANCEL" and a["brain"] in active_brain_ids)
+        ]
 
         common_levels = {
             "regime": meta["regime"],

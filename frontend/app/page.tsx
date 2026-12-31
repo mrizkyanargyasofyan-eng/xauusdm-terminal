@@ -158,11 +158,24 @@ export default function Home() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const ingestAlerts = useCallback((alerts?: AlertEvent[]) => {
+  const ingestAlerts = useCallback((alerts?: AlertEvent[], currentSlots?: SlotState[]) => {
+    const activeIds = new Set(
+      (currentSlots ?? [])
+        .filter((s) => s.status === "ABA_ABA" || s.status === "RUNNING")
+        .map((s) => s.id)
+    );
+    if (activeIds.size > 0) {
+      setToasts((prev) => {
+        if (prev.length === 0) return prev;
+        const next = prev.filter((t) => !(t.kind === "ABA_CANCEL" && activeIds.has(t.brain)));
+        return next.length === prev.length ? prev : next;
+      });
+    }
     if (!alerts || alerts.length === 0) return;
     const fresh: AlertEvent[] = [];
     for (const a of alerts) {
       if (!a?.id || seenAlertIdsRef.current.has(a.id)) continue;
+      if (a.kind === "ABA_CANCEL" && activeIds.has(a.brain)) continue;
       seenAlertIdsRef.current.add(a.id);
       fresh.push(a);
     }
@@ -202,7 +215,7 @@ export default function Home() {
         const mp: MarketPayload = await mRes.json();
         if (activeTfRef.current === tf && mp.timeframe === tf) {
           setData(mp);
-          ingestAlerts(mp.alerts);
+          ingestAlerts(mp.alerts, mp.slots);
         }
       }
       if (bRes.ok) setReport(await bRes.json());
@@ -278,7 +291,7 @@ export default function Home() {
           }
           prevPriceRef.current = p.price;
           setData(p);
-          ingestAlerts(p.alerts);
+          ingestAlerts(p.alerts, p.slots);
           setLoading(false);
         } catch {
           // ignore
