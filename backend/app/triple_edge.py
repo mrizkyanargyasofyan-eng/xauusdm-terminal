@@ -66,8 +66,8 @@ SETUP_BRAIN = {
 }
 
 BRAIN_LABELS = {
-    "M15": "Otak 1: M15 (M1/M3/M4)",
-    "M5": "Otak 2: M5 (N1–N9)",
+    "M15": "Metode 1: M15 (M1/M3/M4)",
+    "M5": "Metode 2: M5 (N1–N9)",
 }
 
 

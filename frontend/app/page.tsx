@@ -457,7 +457,7 @@ export default function Home() {
                 </span>
               </div>
               <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>5 Otak Besar (C3) • SL Maks $10 • TP 1:3.0 &amp; Lock +0.60R→+0.15R</span>
+                <span>5 Metode Utama (C3) • SL Maks $10 • TP 1:3.0 &amp; Lock +0.60R→+0.15R</span>
                 {data && (
                   <>
                     <span className="text-slate-400">
@@ -709,7 +709,7 @@ export default function Home() {
                   {activeStats.by_confluence && activeStats.by_confluence.length > 0 && (
                     <div className="space-y-1.5 pt-1">
                       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Konfluensi Kausal Antar-Otak (-30..0 mnt) • Saran Ukuran Lot
+                        Konfluensi Kausal Antar-Metode (-30..0 mnt) • Saran Ukuran Lot
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {activeStats.by_confluence.map((c) => {
@@ -747,7 +747,7 @@ export default function Home() {
                       <table className="w-full text-xs text-left">
                         <thead className="text-slate-500 border-b border-slate-200">
                           <tr>
-                            <th className="py-1.5 pr-3">Otak</th>
+                            <th className="py-1.5 pr-3">Kode</th>
                             <th className="py-1.5 pr-3">Metode</th>
                             <th className="py-1.5 pr-3">Trade</th>
                             <th className="py-1.5 pr-3">Win Rate</th>
@@ -852,7 +852,7 @@ export default function Home() {
                             <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
                               <tr>
                                 <th className="py-1.5 px-2.5">Waktu (UTC)</th>
-                                <th className="py-1.5 px-2">Otak</th>
+                                <th className="py-1.5 px-2">Metode</th>
                                 <th className="py-1.5 px-2">Arah</th>
                                 <th className="py-1.5 px-2">TF</th>
                                 <th className="py-1.5 px-2">Entry</th>
@@ -925,7 +925,7 @@ export default function Home() {
                     );
                   })() : (
                     <div className="pt-2 border-t border-slate-200 text-xs text-slate-500 py-4 text-center">
-                      Belum ada riwayat trade live. Setiap sinyal dari 5 Otak Besar yang selesai (TP 1:3.0 / Lock +0.15R / SL) akan otomatis tercatat di sini.
+                      Belum ada riwayat trade live. Setiap sinyal dari 5 Metode yang selesai (TP 1:3.0 / Lock +0.15R / SL) akan otomatis tercatat di sini.
                     </div>
                   )}
                 </>
@@ -933,7 +933,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right: Konteks Pasar + 5 Otak Besar Filter + Multi-Card RUNNING & ABA-ABA */}
+          {/* Right: Konteks Pasar + 5 Metode Filter + Multi-Card RUNNING & ABA-ABA */}
           <div className="order-1 lg:order-2 lg:col-span-4 space-y-4">
             {/* Konteks Pasar */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2">
@@ -962,7 +962,7 @@ export default function Home() {
               )}
             </div>
 
-            {/* 5 Otak Besar Switcher Strip */}
+            {/* 5 Metode Switcher Strip */}
             <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs space-y-1.5">
               <div className="grid grid-cols-3 gap-1.5">
                 {BRAIN_TABS.map((bt) => {
@@ -995,7 +995,7 @@ export default function Home() {
                         </span>
                       </div>
                       <div className={`text-[10px] truncate ${isActive ? "text-slate-300" : "text-slate-500"}`}>
-                        {bt === "ALL" ? "5 Otak Besar" : BRAIN_SHORT[bt]}
+                        {bt === "ALL" ? "5 Metode" : BRAIN_SHORT[bt]}
                       </div>
                     </button>
                   );
@@ -1007,7 +1007,7 @@ export default function Home() {
                   className="w-full text-[11px] px-2.5 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition cursor-pointer flex items-center justify-between"
                 >
                   <span>
-                    Di otak lain ada:{" "}
+                    Di metode lain ada:{" "}
                     {otherActiveRunCnt > 0 ? `${otherActiveRunCnt} RUNNING` : ""}
                     {otherActiveRunCnt > 0 && otherActiveAbaCnt > 0 ? " • " : ""}
                     {otherActiveAbaCnt > 0 ? `${otherActiveAbaCnt} ABA-ABA` : ""}
@@ -1073,25 +1073,25 @@ export default function Home() {
                 {loading && !data ? (
                   <>
                     <RefreshCw className="w-4 h-4 text-sky-500 shrink-0 mt-0.5 animate-spin" />
-                    <span>Memuat data pasar &amp; status sinyal 5 Otak Besar...</span>
+                    <span>Memuat data pasar &amp; status sinyal 5 Metode...</span>
                   </>
                 ) : (
                   <>
                     <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                     <span>
                       Belum ada sinyal aktif / ABA-ABA{" "}
-                      <strong>{activeBrain === "ALL" ? "di 5 Otak Besar" : `di ${activeBrain}`}</strong>. Semua otak memantau 24/7 secara independen dengan SL maks $10.
+                      <strong>{activeBrain === "ALL" ? "di 5 Metode" : `di ${activeBrain}`}</strong>. Semua metode memantau 24/7 secara independen dengan SL maks $10.
                     </span>
                   </>
                 )}
               </div>
             )}
 
-            {/* Compact Status List for 5 Otak Besar */}
+            {/* Compact Status List for 5 Metode */}
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Status 5 Otak Besar
+                  Status 5 Metode
                 </h2>
                 <span className="text-[10px] font-mono text-slate-500">
                   SL≤$10 • TP 1:3.0 • Lock +0.15R

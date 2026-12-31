@@ -1217,7 +1217,7 @@ class LiveFiveBrainTracker:
         msg = last_evt or (
             f"ABA-ABA {primary_aba['setup']} ({primary_aba['direction']}) di {primary_aba['zone']}."
             if primary_aba
-            else f"Sesi: {sess_label} | H4: {meta['h4_txt']} • MS: {meta['ms_txt']}. Memantau 5 Otak Besar (SL maks $10)."
+            else f"Sesi: {sess_label} | H4: {meta['h4_txt']} • MS: {meta['ms_txt']}. Memantau 5 Metode (SL maks $10)."
         )
         return {
             **common_levels,
