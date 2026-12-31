@@ -1070,11 +1070,20 @@ export default function Home() {
 
             {runningInActive.length === 0 && abaInActive.length === 0 && (
               <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex items-start gap-2 text-xs text-slate-600">
-                <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <span>
-                  Belum ada sinyal aktif / ABA-ABA{" "}
-                  <strong>{activeBrain === "ALL" ? "di 5 Otak Besar" : `di ${activeBrain}`}</strong>. Semua otak memantau 24/7 secara independen dengan SL maks $10.
-                </span>
+                {loading && !data ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 text-sky-500 shrink-0 mt-0.5 animate-spin" />
+                    <span>Memuat data pasar &amp; status sinyal 5 Otak Besar...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                    <span>
+                      Belum ada sinyal aktif / ABA-ABA{" "}
+                      <strong>{activeBrain === "ALL" ? "di 5 Otak Besar" : `di ${activeBrain}`}</strong>. Semua otak memantau 24/7 secara independen dengan SL maks $10.
+                    </span>
+                  </>
+                )}
               </div>
             )}
 

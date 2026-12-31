@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -77,11 +79,31 @@ def load_mt5_csv(timeframe: str, tail_rows: int | None = None) -> pd.DataFrame:
     return out
 
 
-_http_session = creq.Session(impersonate="chrome")
+_http_local = threading.local()
+_cache_lock = threading.Lock()
+_candle_cache: dict[str, tuple[float, pd.DataFrame, str]] = {}
+_CANDLE_CACHE_TTL: dict[str, float] = {
+    "1m": 10.0,
+    "5m": 15.0,
+    "15m": 25.0,
+    "30m": 30.0,
+    "1h": 45.0,
+    "4h": 60.0,
+}
+_investing_fail_streak: int = 0
+_investing_skip_until: float = 0.0
 _last_spot_offset: float = -15.5
 _last_spot_calibration_ts: float = 0.0
 _last_spot_price: float | None = None
 _yf_warmup_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+
+
+def _get_http_session() -> creq.Session:
+    sess = getattr(_http_local, "session", None)
+    if sess is None:
+        sess = creq.Session(impersonate="chrome")
+        _http_local.session = sess
+    return sess
 
 
 def _get_yf_warmup(timeframe: Timeframe, ttl_sec: float = 900.0) -> pd.DataFrame:
@@ -129,7 +151,7 @@ def _calibrate_spot_offset(gc_price: float) -> float:
     _last_spot_calibration_ts = now
     # Try TradingView CFD scanner first (gentle 20s interval)
     try:
-        r = _http_session.post(
+        r = _get_http_session().post(
             "https://scanner.tradingview.com/cfd/scan",
             json={"symbols": {"tickers": ["OANDA:XAUUSD", "FX_IDC:XAUUSD"]}, "columns": ["close"]},
             timeout=3,
@@ -148,7 +170,7 @@ def _calibrate_spot_offset(gc_price: float) -> float:
 
     # Try Investing.com 1m as secondary calibrator (20s interval)
     try:
-        r = _http_session.get(
+        r = _get_http_session().get(
             "https://api.investing.com/api/financialdata/68/historical/chart/?interval=PT1M&pointscount=60",
             headers={"Cache-Control": "no-cache"},
             timeout=3,
@@ -168,20 +190,30 @@ def _calibrate_spot_offset(gc_price: float) -> float:
 
 def _fetch_investing_xauusd(timeframe: Timeframe = "5m", pointscount: int = 160) -> pd.DataFrame:
     """Fetch genuine Spot XAU/USD OHLCV candles from Investing.com (instrument 68)."""
+    global _investing_fail_streak, _investing_skip_until
+    if time.time() < _investing_skip_until:
+        return pd.DataFrame()
     iv = INVESTING_INTERVAL_MAP.get(timeframe, "PT5M")
     # Allowed pointscount values: 60/70/90/110/120/140/160
     pc = 160 if pointscount >= 150 else (120 if pointscount >= 115 else 60)
     try:
-        r = _http_session.get(
+        r = _get_http_session().get(
             f"https://api.investing.com/api/financialdata/68/historical/chart/?interval={iv}&pointscount={pc}",
             headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
             timeout=5,
         )
         if r.status_code != 200:
+            _investing_fail_streak += 1
+            if _investing_fail_streak >= 2:
+                _investing_skip_until = time.time() + 60.0
             return pd.DataFrame()
         raw = r.json().get("data", [])
         if not raw:
+            _investing_fail_streak += 1
+            if _investing_fail_streak >= 2:
+                _investing_skip_until = time.time() + 60.0
             return pd.DataFrame()
+        _investing_fail_streak = 0
         rows = []
         for item in raw:
             # [ts_ms, open, high, low, close, volume, ...]
@@ -259,6 +291,16 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
 
     global _last_spot_offset, _last_spot_calibration_ts, _last_spot_price
 
+    now = time.time()
+    ttl = _CANDLE_CACHE_TTL.get(timeframe, 25.0)
+    with _cache_lock:
+        cached = _candle_cache.get(timeframe)
+        if cached is not None and (now - cached[0]) < ttl and not cached[1].empty:
+            cdf, csrc = cached[1], cached[2]
+            if len(cdf) >= min(limit, 160):
+                out_df = cdf.iloc[-limit:].copy() if len(cdf) > limit else cdf.copy()
+                return out_df, csrc
+
     if timeframe == "4h":
         df_1h_spot = _fetch_investing_xauusd(timeframe="1h", pointscount=160)
         df = _resample_ohlcv(df_1h_spot, "4h") if not df_1h_spot.empty else pd.DataFrame()
@@ -327,6 +369,9 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
                         df = df[~df.index.duplicated(keep="last")]
 
     df = add_indicators(df)
+    if source != "Simulated Fallback" and not df.empty:
+        with _cache_lock:
+            _candle_cache[timeframe] = (time.time(), df, source)
     if len(df) > limit:
         df = df.iloc[-limit:].copy()
     return df, source
@@ -434,7 +479,7 @@ def get_current_session_label(dt: datetime | None = None) -> str:
 def _fetch_swissquote_tick() -> tuple[float | None, int | None]:
     """Fetch real-time Spot XAU/USD tick from Swissquote public BBO feed (no API key)."""
     try:
-        r = _http_session.get(
+        r = _get_http_session().get(
             "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
             headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
             timeout=2.5,
@@ -466,7 +511,7 @@ def fetch_live_tick(symbol: str = "XAU/USD") -> tuple[float | None, int | None]:
         return sq_price, sq_ts
 
     try:
-        r = _http_session.get(
+        r = _get_http_session().get(
             "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d",
             headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
             timeout=3,
