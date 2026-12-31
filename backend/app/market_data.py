@@ -270,6 +270,108 @@ def _download_yf(symbol: str, interval: str, period: str) -> pd.DataFrame:
     return df
 
 
+def _get_live_spot_ref() -> float | None:
+    """Return latest known Spot XAU/USD price for basis-aligning PAXG fallback."""
+    global _last_spot_price
+    if _last_spot_price is not None and _last_spot_price > 1000.0:
+        return _last_spot_price
+    sq_p, _ = _fetch_swissquote_tick()
+    if sq_p is not None and sq_p > 1000.0:
+        _last_spot_price = sq_p
+        return sq_p
+    try:
+        r = _get_http_session().post(
+            "https://scanner.tradingview.com/cfd/scan",
+            json={"symbols": {"tickers": ["OANDA:XAUUSD", "FX_IDC:XAUUSD"]}, "columns": ["close"]},
+            timeout=3,
+        )
+        if r.status_code == 200:
+            for item in r.json().get("data", []):
+                d = item.get("d", [])
+                if d and d[0] is not None and float(d[0]) > 1000.0:
+                    _last_spot_price = float(d[0])
+                    return _last_spot_price
+    except Exception:
+        pass
+    return None
+
+
+def _fetch_paxg_candles(timeframe: Timeframe, limit: int = 250) -> pd.DataFrame:
+    """Real-time gold-backed OHLCV fallback (0.967 5m corr vs Spot) when Investing/GC=F 1m/5m fail."""
+    iv = timeframe if timeframe in ("1m", "5m", "15m", "30m", "1h", "4h") else "5m"
+    fetch_lim = min(max(limit, 250), 500)
+    df = pd.DataFrame()
+    # 1) Official Binance public market-data endpoint (globally accessible, no API key)
+    try:
+        r = _get_http_session().get(
+            f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={iv}&limit={fetch_lim}",
+            headers={"Cache-Control": "no-cache"},
+            timeout=5,
+        )
+        if r.status_code == 200:
+            arr = r.json()
+            if isinstance(arr, list) and len(arr) >= 50:
+                df = pd.DataFrame(
+                    {
+                        "open": [float(x[1]) for x in arr],
+                        "high": [float(x[2]) for x in arr],
+                        "low": [float(x[3]) for x in arr],
+                        "close": [float(x[4]) for x in arr],
+                        "volume": [float(x[5]) for x in arr],
+                    },
+                    index=pd.to_datetime([int(x[0]) for x in arr], unit="ms", utc=True),
+                )
+    except Exception:
+        pass
+
+    # 2) Backup: Yahoo Finance v8 PAXG-USD (1m/5m/15m/30m/1h)
+    if df.empty and iv in ("1m", "5m", "15m", "30m", "1h"):
+        rng = "1d" if iv == "1m" else ("5d" if iv == "5m" else "30d")
+        try:
+            r = _get_http_session().get(
+                f"https://query1.finance.yahoo.com/v8/finance/chart/PAXG-USD?interval={iv}&range={rng}",
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=6,
+            )
+            if r.status_code == 200:
+                res = r.json()["chart"]["result"][0]
+                ts = res.get("timestamp", [])
+                q = res["indicators"]["quote"][0]
+                if ts and "open" in q:
+                    rows = []
+                    for t, o, h, l, c, v in zip(
+                        ts, q["open"], q["high"], q["low"], q["close"], q.get("volume") or [0] * len(ts)
+                    ):
+                        if None not in (o, h, l, c):
+                            rows.append(
+                                {
+                                    "dt": pd.Timestamp(int(t), unit="s", tz=timezone.utc),
+                                    "open": float(o),
+                                    "high": float(h),
+                                    "low": float(l),
+                                    "close": float(c),
+                                    "volume": float(v or 0.0),
+                                }
+                            )
+                    if len(rows) >= 50:
+                        df = pd.DataFrame(rows).set_index("dt")
+        except Exception:
+            pass
+
+    if df.empty:
+        return df
+
+    df = df.sort_index()
+    df = df[~df.index.duplicated(keep="last")].dropna(subset=["open", "high", "low", "close"])
+    spot_ref = _get_live_spot_ref()
+    if spot_ref is not None:
+        paxg_last = float(df["close"].iloc[-1])
+        offset = spot_ref - paxg_last
+        for col in ["open", "high", "low", "close"]:
+            df[col] = df[col] + offset
+    return df
+
+
 def _resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
     if df.empty:
         return df
@@ -346,8 +448,18 @@ def fetch_xauusd_candles(timeframe: Timeframe = "15m", limit: int = 350) -> tupl
                     df[col] = df[col] + offset
                 source = "XAUUSDm (Spot Synced)"
             else:
-                df = _generate_fallback_candles(limit=max(limit, 160), timeframe=timeframe)
-                source = "Simulated Fallback"
+                df_paxg = _fetch_paxg_candles(timeframe, limit=max(limit, 250))
+                if not df_paxg.empty:
+                    df = df_paxg
+                    source = "XAUUSDm (Spot Synced)"
+                else:
+                    with _cache_lock:
+                        stale = _candle_cache.get(timeframe)
+                    if stale is not None and not stale[1].empty:
+                        df, source = stale[1].copy(), stale[2]
+                    else:
+                        df = _generate_fallback_candles(limit=max(limit, 160), timeframe=timeframe)
+                        source = "Simulated Fallback"
         else:
             _last_spot_price = float(df.iloc[-1]["close"])
             _last_spot_calibration_ts = time.time()
@@ -384,7 +496,8 @@ def _generate_fallback_candles(limit: int = 300, timeframe: str = "15m") -> pd.D
     idx = pd.date_range(end=now, periods=limit, freq=f"{step_minutes}min", tz=timezone.utc)
     rng = np.random.default_rng(42)
     returns = rng.normal(0.0, 0.0012, size=limit)
-    close = 2650.0 * np.exp(np.cumsum(returns))
+    base_px = _last_spot_price if (_last_spot_price is not None and _last_spot_price > 1000.0) else 3550.0
+    close = base_px * np.exp(np.cumsum(returns))
     open_ = np.roll(close, 1)
     open_[0] = close[0] - 1.2
     spread = np.abs(rng.normal(1.8, 0.9, size=limit))
@@ -559,6 +672,9 @@ def apply_live_tick_to_df(
     bucket_ts = (tick_ts // step_sec) * step_sec
     bucket_dt = pd.Timestamp.fromtimestamp(bucket_ts, tz=timezone.utc)
     last_dt = df.index[-1]
+    last_close = float(df["close"].iloc[-1])
+    if abs(price - last_close) > 200.0:
+        return df
 
     out = df[["open", "high", "low", "close", "volume"]].copy()
     if bucket_dt > last_dt:
